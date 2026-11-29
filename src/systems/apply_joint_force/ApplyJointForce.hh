@@ -34,6 +34,18 @@ namespace systems
 
   /// \brief This system applies a force to the first axis of a specified joint.
   ///
+  /// ## System Parameters
+  ///
+  /// - `<joint_name>`: Name of the joint in the model to which the force is
+  /// applied. This element is required.
+  ///
+  /// - `<topic>`: Topic on which the system receives joint force commands as
+  /// `gz.msgs.Double` messages. This element is optional and defaults to
+  /// `/model/{model_name}/joint/{joint_name}/cmd_force`. If the model
+  /// has a namespace, the default topic becomes `{namespace}/cmd_force`.
+  /// Relative custom topic is prefixed with the model namespace. Absolute
+  /// custom topic (starting with `/`) remains unchanged.
+  ///
   /// ## Components
   ///
   /// This system uses the following components:
