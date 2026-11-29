@@ -70,10 +70,10 @@ TEST(MagnetometerTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="magnetometer_test_world">
       <model name="magnetometer_model" namespace="ns">
-        <link name="link">
-          <sensor name="magnetometer" type="magnetometer">
+        <link name="test_link">
+          <sensor name="test_magnetometer" type="magnetometer">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </link>
@@ -88,10 +88,10 @@ TEST(MagnetometerTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="magnetometer_test_world">
       <model name="magnetometer_model" namespace="ns">
-        <link name="link">
-          <sensor name="magnetometer" type="magnetometer">
+        <link name="test_link">
+          <sensor name="test_magnetometer" type="magnetometer">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -106,10 +106,10 @@ TEST(MagnetometerTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="magnetometer_test_world">
       <model name="magnetometer_model" namespace="ns">
-        <link name="link">
-          <sensor name="magnetometer" type="magnetometer">
+        <link name="test_link">
+          <sensor name="test_magnetometer" type="magnetometer">
           </sensor>
         </link>
       </model>
@@ -123,10 +123,10 @@ TEST(MagnetometerTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="magnetometer_test_world">
       <model name="magnetometer_model">
-        <link name="link">
-          <sensor name="magnetometer" type="magnetometer">
+        <link name="test_link">
+          <sensor name="test_magnetometer" type="magnetometer">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -138,10 +138,10 @@ TEST(MagnetometerTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="magnetometer_test_world">
       <model name="magnetometer_model">
-        <link name="link">
-          <sensor name="magnetometer" type="magnetometer">
+        <link name="test_link">
+          <sensor name="test_magnetometer" type="magnetometer">
           </sensor>
         </link>
       </model>
@@ -149,6 +149,6 @@ TEST(MagnetometerTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "world/default/model/magnetometer_model/link/link/sensor"
-    "/magnetometer/magnetometer");
+    "world/magnetometer_test_world/model/magnetometer_model/link/test_link/"
+    "sensor/test_magnetometer/magnetometer");
 }

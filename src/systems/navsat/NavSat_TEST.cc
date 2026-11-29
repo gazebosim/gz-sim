@@ -70,10 +70,10 @@ TEST(NavSatTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="navsat_test_world">
       <model name="navsat_model" namespace="ns">
-        <link name="link">
-          <sensor name="navsat" type="navsat">
+        <link name="test_link">
+          <sensor name="test_navsat" type="navsat">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </link>
@@ -88,10 +88,10 @@ TEST(NavSatTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="navsat_test_world">
       <model name="navsat_model" namespace="ns">
-        <link name="link">
-          <sensor name="navsat" type="navsat">
+        <link name="test_link">
+          <sensor name="test_navsat" type="navsat">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -106,10 +106,10 @@ TEST(NavSatTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="navsat_test_world">
       <model name="navsat_model" namespace="ns">
-        <link name="link">
-          <sensor name="navsat" type="navsat">
+        <link name="test_link">
+          <sensor name="test_navsat" type="navsat">
           </sensor>
         </link>
       </model>
@@ -123,10 +123,10 @@ TEST(NavSatTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="navsat_test_world">
       <model name="navsat_model">
-        <link name="link">
-          <sensor name="navsat" type="navsat">
+        <link name="test_link">
+          <sensor name="test_navsat" type="navsat">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -138,10 +138,10 @@ TEST(NavSatTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="navsat_test_world">
       <model name="navsat_model">
-        <link name="link">
-          <sensor name="navsat" type="navsat">
+        <link name="test_link">
+          <sensor name="test_navsat" type="navsat">
           </sensor>
         </link>
       </model>
@@ -149,5 +149,5 @@ TEST(NavSatTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "model/navsat_model/link/link/sensor/navsat/navsat");
+    "model/navsat_model/link/test_link/sensor/test_navsat/navsat");
 }

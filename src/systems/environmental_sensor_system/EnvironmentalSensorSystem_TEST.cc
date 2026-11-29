@@ -78,10 +78,10 @@ TEST(EnvironmentalSensorSystemTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
-      <model name="_model" namespace="ns">
-        <link name="link">
-          <sensor name="env_sensor" type="custom"
+    <world name="env_sensor_test_world">
+      <model name="env_sensor_model" namespace="ns">
+        <link name="test_link">
+          <sensor name="test_env_sensor" type="custom"
                   gz:type="environmental_sensor/humidity">
             <topic>/test_sensor_topic</topic>
           </sensor>
@@ -97,10 +97,10 @@ TEST(EnvironmentalSensorSystemTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="env_sensor_test_world">
       <model name="env_sensor_model" namespace="ns">
-        <link name="link">
-          <sensor name="env_sensor" type="custom"
+        <link name="test_link">
+          <sensor name="test_env_sensor" type="custom"
                   gz:type="environmental_sensor/humidity">
             <topic>test_sensor_topic</topic>
           </sensor>
@@ -116,10 +116,10 @@ TEST(EnvironmentalSensorSystemTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="env_sensor_test_world">
       <model name="env_sensor_model" namespace="ns">
-        <link name="link">
-          <sensor name="env_sensor" type="custom"
+        <link name="test_link">
+          <sensor name="test_env_sensor" type="custom"
                   gz:type="environmental_sensor/humidity">
           </sensor>
         </link>
@@ -134,10 +134,10 @@ TEST(EnvironmentalSensorSystemTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="env_sensor_test_world">
       <model name="env_sensor_model">
-        <link name="link">
-          <sensor name="env_sensor" type="custom"
+        <link name="test_link">
+          <sensor name="test_env_sensor" type="custom"
                   gz:type="environmental_sensor/humidity">
             <topic>test_sensor_topic</topic>
           </sensor>
@@ -150,10 +150,10 @@ TEST(EnvironmentalSensorSystemTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="env_sensor_test_world">
       <model name="env_sensor_model">
-        <link name="link">
-          <sensor name="env_sensor" type="custom"
+        <link name="test_link">
+          <sensor name="test_env_sensor" type="custom"
                   gz:type="environmental_sensor/humidity">
           </sensor>
         </link>
@@ -162,6 +162,6 @@ TEST(EnvironmentalSensorSystemTest, TopicNamesWithoutNs)
   </sdf>)";
 
 TestTopicName(sdfString,
-  "model/env_sensor_model/link/link/sensor/env_sensor/"
+  "model/env_sensor_model/link/test_link/sensor/test_env_sensor/"
   "environmental_sensor/humidity");
 }

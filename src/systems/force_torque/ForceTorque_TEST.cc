@@ -70,14 +70,14 @@ TEST(ForceTorqueTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="force_torque_test_world">
       <model name="force_torque_model" namespace="ns">
-        <link name="link"/>
-        <link name="child_link"/>
-        <joint name="joint" type="fixed">
-          <parent>link</parent>
-          <child>child_link</child>
-          <sensor name="force_torque" type="force_torque">
+        <link name="test_link"/>
+        <link name="test_child_link"/>
+        <joint name="test_joint" type="fixed">
+          <parent>test_link</parent>
+          <child>test_child_link</child>
+          <sensor name="test_force_torque" type="force_torque">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </joint>
@@ -92,14 +92,14 @@ TEST(ForceTorqueTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="force_torque_test_world">
       <model name="force_torque_model" namespace="ns">
-        <link name="link"/>
-        <link name="child_link"/>
-        <joint name="joint" type="fixed">
-          <parent>link</parent>
-          <child>child_link</child>
-          <sensor name="force_torque" type="force_torque">
+        <link name="test_link"/>
+        <link name="test_child_link"/>
+        <joint name="test_joint" type="fixed">
+          <parent>test_link</parent>
+          <child>test_child_link</child>
+          <sensor name="test_force_torque" type="force_torque">
             <topic>test_sensor_topic</topic>
           </sensor>
         </joint>
@@ -114,14 +114,14 @@ TEST(ForceTorqueTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="force_torque_test_world">
       <model name="force_torque_model" namespace="ns">
-        <link name="link"/>
-        <link name="child_link"/>
-        <joint name="joint" type="fixed">
-          <parent>link</parent>
-          <child>child_link</child>
-          <sensor name="force_torque" type="force_torque">
+        <link name="test_link"/>
+        <link name="test_child_link"/>
+        <joint name="test_joint" type="fixed">
+          <parent>test_link</parent>
+          <child>test_child_link</child>
+          <sensor name="test_force_torque" type="force_torque">
           </sensor>
         </joint>
       </model>
@@ -135,14 +135,14 @@ TEST(ForceTorqueTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="force_torque_test_world">
       <model name="force_torque_model">
-        <link name="link"/>
-        <link name="child_link"/>
-        <joint name="joint" type="fixed">
-          <parent>link</parent>
-          <child>child_link</child>
-          <sensor name="force_torque" type="force_torque">
+        <link name="test_link"/>
+        <link name="test_child_link"/>
+        <joint name="test_joint" type="fixed">
+          <parent>test_link</parent>
+          <child>test_child_link</child>
+          <sensor name="test_force_torque" type="force_torque">
             <topic>test_sensor_topic</topic>
           </sensor>
         </joint>
@@ -154,14 +154,14 @@ TEST(ForceTorqueTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="force_torque_test_world">
       <model name="force_torque_model">
-        <link name="link"/>
-        <link name="child_link"/>
-        <joint name="joint" type="fixed">
-          <parent>link</parent>
-          <child>child_link</child>
-          <sensor name="force_torque" type="force_torque">
+        <link name="test_link"/>
+        <link name="test_child_link"/>
+        <joint name="test_joint" type="fixed">
+          <parent>test_link</parent>
+          <child>test_child_link</child>
+          <sensor name="test_force_torque" type="force_torque">
           </sensor>
         </joint>
       </model>
@@ -169,5 +169,6 @@ TEST(ForceTorqueTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "model/force_torque_model/joint/joint/sensor/force_torque/forcetorque");
+    "model/force_torque_model/joint/test_joint/"
+    "sensor/test_force_torque/forcetorque");
 }

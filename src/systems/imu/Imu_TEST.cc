@@ -70,10 +70,10 @@ TEST(ImuTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="imu_test_world">
       <model name="imu_model" namespace="ns">
-        <link name="link">
-          <sensor name="imu" type="imu">
+        <link name="test_link">
+          <sensor name="test_imu" type="imu">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </link>
@@ -88,10 +88,10 @@ TEST(ImuTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="imu_test_world">
       <model name="imu_model" namespace="ns">
-        <link name="link">
-          <sensor name="imu" type="imu">
+        <link name="test_link">
+          <sensor name="test_imu" type="imu">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -106,10 +106,10 @@ TEST(ImuTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="imu_test_world">
       <model name="imu_model" namespace="ns">
-        <link name="link">
-          <sensor name="imu" type="imu">
+        <link name="test_link">
+          <sensor name="test_imu" type="imu">
           </sensor>
         </link>
       </model>
@@ -123,10 +123,10 @@ TEST(ImuTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="imu_test_world">
       <model name="imu_model">
-        <link name="link">
-          <sensor name="imu" type="imu">
+        <link name="test_link">
+          <sensor name="test_imu" type="imu">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -138,10 +138,10 @@ TEST(ImuTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="imu_test_world">
       <model name="imu_model">
-        <link name="link">
-          <sensor name="imu" type="imu">
+        <link name="test_link">
+          <sensor name="test_imu" type="imu">
           </sensor>
         </link>
       </model>
@@ -149,5 +149,5 @@ TEST(ImuTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "world/default/model/imu_model/link/link/sensor/imu/imu");
+    "world/imu_test_world/model/imu_model/link/test_link/sensor/test_imu/imu");
 }
