@@ -161,7 +161,7 @@ TEST(EnvironmentalSensorSystemTest, TopicNamesWithoutNs)
     </world>
   </sdf>)";
 
-TestTopicName(sdfString,
-  "model/env_sensor_model/link/test_link/sensor/test_env_sensor/"
-  "environmental_sensor/humidity");
+  TestTopicName(sdfString,
+    "model/env_sensor_model/link/test_link/sensor/test_env_sensor/"
+    "environmental_sensor/humidity");
 }
