@@ -38,12 +38,11 @@ Rectangle {
     Material.color(Material.Grey, Material.Shade700) :
     Material.color(Material.Grey, Material.Shade300)
 
-  // Active unified source pill: "all", "local", "fuel", "cached", "favorites"
+  // Active unified source pill: "all", "local", "fuel" or "cached"
   property string activeSource: "fuel"
   property string currentOwner: "openrobotics"
   property string currentLocalPath: ""
   property bool listMode: false
-  property bool showRecentStrip: true
 
   function selectSource(src) {
     activeSource = src
@@ -269,16 +268,6 @@ Rectangle {
             font.pointSize: 9
             onClicked: selectSource("cached")
           }
-
-          // Favorites pill
-          Button {
-            text: "\u2605 Favorites"
-            flat: activeSource !== "favorites"
-            highlighted: activeSource === "favorites"
-            implicitHeight: 30
-            font.pointSize: 9
-            onClicked: selectSource("favorites")
-          }
         }
       }
 
@@ -288,83 +277,6 @@ Rectangle {
         anchors.right: parent.right
         height: 1
         color: borderColor
-      }
-    }
-
-    // Row 3: Collapsible Recently Spawned quick-access strip
-    Rectangle {
-      id: recentStrip
-      visible: RecentResourceList.totalCount > 0
-      Layout.fillWidth: true
-      Layout.preferredHeight: showRecentStrip ? 56 : 24
-      color: subtleBarColor
-
-      ColumnLayout {
-        anchors.fill: parent
-        anchors.leftMargin: 10
-        anchors.rightMargin: 10
-        anchors.topMargin: 2
-        anchors.bottomMargin: 4
-        spacing: 2
-
-        RowLayout {
-          Layout.fillWidth: true
-          Label {
-            text: "Recent (" + RecentResourceList.totalCount + ")"
-            font.pointSize: 9
-            font.bold: true
-            opacity: 0.75
-          }
-          Item { Layout.fillWidth: true }
-          ToolButton {
-            text: showRecentStrip ? "Hide" : "Show"
-            font.pointSize: 8
-            implicitHeight: 20
-            padding: 2
-            onClicked: showRecentStrip = !showRecentStrip
-          }
-        }
-
-        ListView {
-          visible: showRecentStrip
-          Layout.fillWidth: true
-          Layout.fillHeight: true
-          orientation: ListView.Horizontal
-          spacing: 6
-          clip: true
-          model: RecentResourceList
-
-          delegate: Rectangle {
-            height: 26
-            width: Math.min(160, recentLabel.implicitWidth + 22)
-            radius: 13
-            color: recentMa.containsMouse ? Material.accent : surfaceColor
-            border.color: borderColor
-            border.width: 1
-
-            Label {
-              id: recentLabel
-              anchors.centerIn: parent
-              width: parent.width - 14
-              text: model.name
-              elide: Text.ElideRight
-              font.pointSize: 9
-              horizontalAlignment: Text.AlignHCenter
-            }
-
-            MouseArea {
-              id: recentMa
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: {
-                _ResourceSpawner.RecordRecentSpawn(
-                  model.sdf, model.name, model.owner, model.thumbnailUrl)
-                _ResourceSpawner.OnResourceSpawn(model.sdf)
-              }
-            }
-          }
-        }
       }
     }
 
@@ -391,9 +303,7 @@ Rectangle {
             "Loading models from Fuel..." :
             (searchField.text !== "" ?
               "No models match \"" + searchField.text + "\"" :
-              (activeSource === "favorites" ?
-                "No favorites yet — click \u2606 on any card to pin it here." :
-                "No models found in this view."))
+              "No models found in this view.")
           opacity: 0.7
           font.pointSize: 11
         }
@@ -429,14 +339,11 @@ Rectangle {
           isFuel: model.isFuel
           isDownloaded: model.isDownloaded
           isDownloading: model.isDownloading
-          isFavorite: model.isFavorite
           downloadCount: model.downloadCount
           resourceIndex: model.index
           selected: gridView.currentIndex === index
 
           onSpawnRequested: {
-            _ResourceSpawner.RecordRecentSpawn(
-              model.sdf, model.name, model.owner, model.thumbnailUrl)
             _ResourceSpawner.OnResourceSpawn(model.sdf)
             gridView.currentIndex = index
           }
@@ -444,10 +351,6 @@ Rectangle {
           onDownloadRequested: (spawnAfter) => {
             _ResourceSpawner.OnDownloadFuelResource(
               model.sdf, model.name, model.owner, model.index, spawnAfter)
-          }
-
-          onFavoriteToggled: {
-            _ResourceSpawner.ToggleFavorite(model.owner, model.name)
           }
         }
       }
@@ -540,8 +443,6 @@ Rectangle {
               font.pointSize: 9
               onClicked: {
                 if (!model.isFuel || model.isDownloaded) {
-                  _ResourceSpawner.RecordRecentSpawn(
-                    model.sdf, model.name, model.owner, model.thumbnailUrl)
                   _ResourceSpawner.OnResourceSpawn(model.sdf)
                   listView.currentIndex = index
                 } else {
@@ -549,15 +450,6 @@ Rectangle {
                     model.sdf, model.name, model.owner, model.index, true)
                 }
               }
-            }
-
-            ToolButton {
-              implicitWidth: 28
-              implicitHeight: 28
-              padding: 0
-              text: model.isFavorite ? "\u2605" : "\u2606"
-              font.pointSize: 13
-              onClicked: _ResourceSpawner.ToggleFavorite(model.owner, model.name)
             }
           }
 
@@ -571,8 +463,6 @@ Rectangle {
               if (model.isDownloading)
                 return
               if (!model.isFuel || model.isDownloaded) {
-                _ResourceSpawner.RecordRecentSpawn(
-                  model.sdf, model.name, model.owner, model.thumbnailUrl)
                 _ResourceSpawner.OnResourceSpawn(model.sdf)
                 listView.currentIndex = index
               } else {

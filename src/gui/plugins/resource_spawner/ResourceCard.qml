@@ -31,19 +31,17 @@ Item {
   required property bool isFuel
   required property bool isDownloaded
   required property bool isDownloading
-  required property bool isFavorite
   required property int downloadCount
   required property int resourceIndex
   property bool selected: false
 
   signal spawnRequested()
   signal downloadRequested(bool spawnAfter)
-  signal favoriteToggled()
 
   readonly property bool isDark: Material.theme === Material.Dark
   readonly property bool isReady: !isFuel || isDownloaded
   readonly property bool hovered: cardMouse.containsMouse ||
-    favButton.hovered || actionBtn.hovered || dlOnlyBtn.hovered
+    actionBtn.hovered || dlOnlyBtn.hovered
 
   function formatCount(n) {
     if (n >= 1000000)
@@ -132,30 +130,6 @@ Item {
             color: "white"
             font.pointSize: 8
             font.bold: true
-          }
-        }
-
-        // Top-right favorite star
-        Rectangle {
-          anchors.top: parent.top
-          anchors.right: parent.right
-          anchors.margins: 6
-          width: 26
-          height: 26
-          radius: 13
-          color: (card.isFavorite || card.hovered) ? "#99000000" : "transparent"
-
-          ToolButton {
-            id: favButton
-            anchors.fill: parent
-            padding: 0
-            text: card.isFavorite ? "\u2605" : "\u2606"
-            font.pointSize: 13
-            palette.buttonText: card.isFavorite ? "#FFD54F" : "white"
-            opacity: (card.isFavorite || card.hovered) ? 1.0 : 0.4
-            ToolTip.text: card.isFavorite ? "Remove favorite" : "Add favorite"
-            ToolTip.visible: hovered
-            onClicked: card.favoriteToggled()
           }
         }
 
@@ -306,7 +280,7 @@ Item {
     }
 
     ToolTip {
-      visible: cardMouse.containsMouse && !favButton.hovered && !dlOnlyBtn.hovered
+      visible: cardMouse.containsMouse && !dlOnlyBtn.hovered
       delay: 600
       text: card.resourceName +
             (card.isFuel ? (" (" + card.ownerName + ")") : " (Local)")
