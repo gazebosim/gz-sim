@@ -14,7 +14,37 @@ release will remove the deprecated code.
     density. Existing SDF files that specify `<water_density>` will continue
     to load without error; the parameter is simply ignored.
 
+* **Hydrodynamics**
+  * The Coriolis terms of the plugin's added mass (`<xDotU>` and the other
+    added mass parameters) had the wrong sign and now follow Fossen's
+    equation. A body with more added mass in sway than in surge is now
+    turned broadside to its motion (the Munk moment), as it is with the
+    physics engine's `<fluid_added_mass>`; it used to be turned nose on.
+    Models that set these parameters and were tuned around the old
+    behavior may need retuning, or `<disable_coriolis>true</disable_coriolis>`
+    to switch the term off. The LRAUV example worlds now set that flag, as
+    the LRAUV project's own model does: with its coefficients the Munk
+    moment makes the vehicle directionally unstable.
+  * A link's `<fluid_added_mass>` is now found even when no other system
+    has created the link's world pose component. The Coriolis correction
+    in an ocean current and the error for added mass given both in the
+    link and in the plugin now always apply to such a link.
+  * The plugin no longer applies its own Coriolis force, from its added
+    mass parameters, to a link with `<fluid_added_mass>`: the physics
+    engine already applies it.
+
 * **Buoyancy**
+  * The buoyant force now acts at the collision geometry's centroid instead
+    of the collision origin. This changes behavior for cone collisions
+    (centroid a quarter length from the base) and mesh collisions (centroid
+    wherever the geometry puts it); the origin centered primitives are
+    unaffected. In graded mode the layer above the last declared interface
+    uses the shape centroid as well.
+  * Mesh collisions now honor the SDF `<scale>` element in buoyancy
+    calculations: the displaced volume scales by the product of the three
+    components and the centroid componentwise. Models that relied on the
+    unscaled volume will float differently; the shipped example duck
+    displaces an eighth of what it did.
   * The graded buoyancy mode now accounts for the orientation of each
     collision when slicing it against a fluid interface. Previously the
     slicing plane was always axis aligned in the shape's own frame, so a
@@ -37,6 +67,41 @@ release will remove the deprecated code.
     base pointer is no longer supported.
 
 * **Deprecations**
+  * **System topic configuration:**: The `<sub_topic>` SDF parameter in
+    `AckermannSteering`, `JointController`, and `JointPositionController`
+    originally prefixes the specified value with `/model/{model_name}/`.
+
+    With the new model namespace support, `<sub_topic>` uses the model namespace
+    as the prefix when one is specified, while preserving the original behavior
+    otherwise.
+
+    The `<sub_topic>` parameter is now deprecated. Users are encouraged to use
+    `<topic>` together with the model namespace instead. Relative topics are
+    prefixed with the model namespace when specified, while absolute topics
+    (starting with `/`) remain unchanged.
+
+    For example, the following configuration:
+
+    ```xml
+    <model name="robot1">
+      <plugin ...>
+        <sub_topic>cmd_vel</sub_topic>
+      </plugin>
+    </model>
+    ```
+
+    Can be replaced with:
+
+    ```xml
+    <model name="robot1" namespace="model/{name}">
+      <plugin ...>
+        <topic>cmd_vel</topic>
+      </plugin>
+    </model>
+    ```
+
+  Both configurations resolve to `/model/robot1/cmd_vel`.
+
   * **Hydrodynamics**: Added mass via plugin parameters (`<xDotU>`,
     `<yDotV>`, `<zDotW>`, `<kDotP>`, `<mDotQ>`, `<nDotR>`, and all
     cross terms `<*Dot*>`) is deprecated **when using the DART physics
@@ -103,9 +168,57 @@ release will remove the deprecated code.
     When both `<fluid_added_mass>` and an ocean current are active, the
     plugin automatically corrects the Coriolis force to use the velocity
     relative to the fluid rather than the absolute velocity.
+
+  * **SpacecraftThrusterModel**: The `<sub_topic>` SDF parameter originally
+    appends the specified value to `<topic>`, or to the model name if `<topic>`
+    is not specified.
+
+    With the new model namespace support, `<sub_topic>` is appended to the
+    resolved topic name, which includes the model namespace when one is
+    specified, while preserving the original behavior otherwise.
+
+    The `<sub_topic>` parameter is now deprecated. Users are encouraged to
+    use `<topic>` together with the model namespace instead. Relative topics
+    are prefixed with the model namespace when specified, while absolute
+    topics (starting with `/`) remain unchanged.
+
+    For example, the following configuration:
+
+    ```xml
+    <model name="robot1">
+      <plugin ...>
+        <topic>motor</topic>
+        <sub_topic>cmd</sub_topic>
+      </plugin>
+    </model>
+    ```
+
+    Can be replaced with:
+
+    ```xml
+    <model name="robot1" namespace="motor">
+      <plugin ...>
+        <topic>cmd</topic>
+      </plugin>
+    </model>
+    ```
+
+    Both configurations resolve to `/motor/cmd`.
+
   * `entityTypeStr` has been deprecated in favor of `entityTypeStrView`
     which has the same behavior but returns a `std::string_view` and avoids
     a memory allocation to improve performance.
+  * Several `EntityComponentManager` APIs have been deprecated as part of the
+    move to the Entt library:
+    * `EachNoCache`, there is no explicit cache anymore, use `Each` instead.
+    * `Entities`, Entities are not stored in a graph anymore, use
+      `EntitiesVector` if you need all the entities in the world, combine it
+      reading the `ParentEntity` and `Children` components if you need hierarchy
+      information.
+    * `ForEach` is an internal function that is not used anymore.
+    * `ComponentTypesWithPeriodicChanges` is significantly more expensive in
+      the new architecture and had no users so it has been deprecated.
+
 
 * **Breaking Changes**
   * Plugins for entities spawned into the world should now be able to
@@ -120,11 +233,34 @@ release will remove the deprecated code.
     `/<model_name>/pose` to `/model/<model>/pose`. The new topic name is
     is consistent with the topic names for models that already exist in the
     world, i.e. models that are not spawned.
+  * Pose Publisher: `<publish_model_pose>` no longer takes the value of
+    `<publish_nested_model_pose>` when it is not set. It now defaults to
+    false, like the other `publish_*` options. A system that only sets
+    `<publish_nested_model_pose>true</publish_nested_model_pose>` no longer
+    publishes the pose of its top-level model. To keep the old behavior,
+    also set `<publish_model_pose>true</publish_model_pose>`.
   * Component's `typeId` is now `constexpr`. It is not allowed to change it
     at runtime anymore. Furthermore component registration is now only allowed
     through the `GZ_SIM_REGISTER_COMPONENT` macro and components must be
     registered before they are instantiated, else a static assertion failure
     will be triggered at compile time.
+  * The implementation of the EntityComponentManager now uses the entt library
+    behind the scenes. This results in a few breaking changes:
+    * The order of entities returned by the Each APIs is not guaranteed to be
+      sorted anymore. Internal systems have been migrated to work regardless
+      of entity order, downstream systems should be updated.
+    * Entities are not stored in a `gz::math::Graph` anymore. Users that need
+      hierarchy information should read the `ParentEntity` or `Children`
+      components attached to entities.
+    * Deleting a non existing entity now does not mark it for removal.
+    * `HasComponentType` now returns whether the EntityComponentManager has any
+      instance of the component, instead of whether it was ever created.
+    * Removing components now can deallocate the memory, instead of just marking
+      the component as removed and keeping it in place. Users are advised not to
+      store any component pointer.
+    * Queries with a repeated component are not allowed anymore. Users should
+      make sure their `Each` calls don't have duplicated components of the same
+      type.
 
 ## Gazebo Sim 9.x to 10.0
 

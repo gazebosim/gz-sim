@@ -30,13 +30,26 @@
 
 #include <gz/plugin/Register.hh>
 
+#include <gz/math/Box.hh>
+#include <gz/math/Capsule.hh>
+#include <gz/math/Cone.hh>
+#include <gz/math/Cylinder.hh>
+#include <gz/math/Ellipsoid.hh>
 #include <gz/math/Helpers.hh>
 #include <gz/math/Pose3.hh>
+#include <gz/math/Sphere.hh>
 #include <gz/math/Vector3.hh>
 
 #include <gz/msgs/Utility.hh>
 
-#include <sdf/sdf.hh>
+#include <sdf/Box.hh>
+#include <sdf/Capsule.hh>
+#include <sdf/Cone.hh>
+#include <sdf/Cylinder.hh>
+#include <sdf/Element.hh>
+#include <sdf/Ellipsoid.hh>
+#include <sdf/Geometry.hh>
+#include <sdf/Sphere.hh>
 
 #include "gz/sim/components/CenterOfVolume.hh"
 #include "gz/sim/components/Collision.hh"
@@ -246,8 +259,10 @@ void BuoyancyPrivate::GradedFluidDensity(
   // Archimedes principle for this layer
   auto forceMag = - (vol - prevLayerVol) * _gravity * prevLayerFluidDensity;
 
-  // Calculate centre of buoyancy
-  auto cov = math::Vector3d{0, 0, 0};
+  // Calculate centre of buoyancy. The remaining volume is the whole shape
+  // minus the accumulated layers, so its centroid is the shape centroid:
+  // the origin only for symmetric shapes, (0, 0, -length/4) for a cone.
+  auto cov = _shape.Centroid();
   auto cob =
     (cov * vol - centerOfBuoyancy * prevLayerVol) / (vol - prevLayerVol);
   centerOfBuoyancy = cov;
@@ -323,6 +338,10 @@ void BuoyancyPrivate::CheckForNewEntities(const EntityComponentManager &_ecm)
     for (const Entity &collision : collisions)
     {
       double volume = 0;
+      // Centroid of the collision geometry, in the collision frame. Zero
+      // for the shapes whose reference frame sits at the geometric center;
+      // a cone or a mesh carries its own offset.
+      math::Vector3d centroid = math::Vector3d::Zero;
       const components::CollisionElement *coll =
         _ecm.Component<components::CollisionElement>(collision);
 
@@ -351,6 +370,7 @@ void BuoyancyPrivate::CheckForNewEntities(const EntityComponentManager &_ecm)
           break;
         case sdf::GeometryType::CONE:
           volume = coll->Data().Geom()->ConeShape()->Shape().Volume();
+          centroid = coll->Data().Geom()->ConeShape()->Shape().Centroid();
           break;
         case sdf::GeometryType::PLANE:
           // Ignore plane shapes. They have no volume and are not expected
@@ -366,7 +386,14 @@ void BuoyancyPrivate::CheckForNewEntities(const EntityComponentManager &_ecm)
               const common::Mesh *mesh =
                 common::MeshManager::Instance()->Load(file);
               if (mesh)
-                volume = mesh->Volume();
+              {
+                // The SDF <scale> scales volume by its product and the
+                // centroid componentwise.
+                const math::Vector3d scale =
+                  coll->Data().Geom()->MeshShape()->Scale();
+                volume = mesh->Volume() * scale.X() * scale.Y() * scale.Z();
+                centroid = mesh->Centroid() * scale;
+              }
               else
                 gzerr << "Unable to load mesh[" << file << "]\n";
             }
@@ -384,7 +411,10 @@ void BuoyancyPrivate::CheckForNewEntities(const EntityComponentManager &_ecm)
 
       volumeSum += volume;
       auto poseInLink = _ecm.Component<components::Pose>(collision)->Data();
-      weightedPosInLinkSum += volume * poseInLink.Pos();
+      // The buoyant force acts at the geometry centroid, which the
+      // collision pose places and orients within the link.
+      weightedPosInLinkSum +=
+        volume * (poseInLink.Pos() + poseInLink.Rot().RotateVector(centroid));
     }
 
     if (volumeSum > 0)
