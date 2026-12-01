@@ -79,32 +79,12 @@
         <inertial>
           <mass>100</mass>
         </inertial>
-        <visual name="vis_plate_on_ground">
-          <pose>0 0 0.01 0 0 0</pose>
+        <visual name="base_visual">
           <geometry>
-            <cylinder>
-              <radius>0.8</radius>
-              <length>0.02</length>
-            </cylinder>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Double%20pendulum%20with%20base/2/files/meshes/base.glb</uri>
+            </mesh>
           </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-            <specular>0.8 0.8 0.8 1</specular>
-          </material>
-        </visual>
-        <visual name="vis_pole">
-          <pose>-0.275 0 1.1 0 0 0</pose>
-          <geometry>
-            <box>
-              <size>0.2 0.2 2.2</size>
-            </box>
-          </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-            <specular>0.8 0.8 0.8 1</specular>
-          </material>
         </visual>
         <collision name="col_plate_on_ground">
           <pose>0 0 0.01 0 0 0</pose>
@@ -131,47 +111,12 @@
         <inertial>
           <pose>0 0 0.5 0 0 0</pose>
         </inertial>
-        <visual name="vis_upper_joint">
-          <pose>-0.05 0 0 0 1.5708 0</pose>
+        <visual name="upper_link_visual">
           <geometry>
-            <cylinder>
-              <radius>0.1</radius>
-              <length>0.3</length>
-            </cylinder>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Double%20pendulum%20with%20base/2/files/meshes/upper_link.glb</uri>
+            </mesh>
           </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-            <specular>0.8 0.8 0.8 1</specular>
-          </material>
-        </visual>
-        <visual name="vis_lower_joint">
-          <pose>0 0 1.0 0 1.5708 0</pose>
-          <geometry>
-            <cylinder>
-              <radius>0.1</radius>
-              <length>0.2</length>
-            </cylinder>
-          </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-            <specular>0.8 0.8 0.8 1</specular>
-          </material>
-        </visual>
-        <visual name="vis_cylinder">
-          <pose>0 0 0.5 0 0 0</pose>
-          <geometry>
-            <cylinder>
-              <radius>0.1</radius>
-              <length>0.9</length>
-            </cylinder>
-          </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-            <specular>0.8 0.8 0.8 1</specular>
-          </material>
         </visual>
         <collision name="col_upper_joint">
           <pose>-0.05 0 0 0 1.5708 0</pose>
@@ -208,33 +153,12 @@
         <inertial>
           <pose>0 0 0.5 0 0 0</pose>
         </inertial>
-        <visual name="vis_lower_joint">
-          <pose>0 0 0 0 1.5708 0</pose>
+        <visual name="lower_link_visual">
           <geometry>
-            <cylinder>
-              <radius>0.08</radius>
-              <length>0.3</length>
-            </cylinder>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Double%20pendulum%20with%20base/2/files/meshes/lower_link.glb</uri>
+            </mesh>
           </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-            <specular>0.8 0.8 0.8 1</specular>
-          </material>
-        </visual>
-        <visual name="vis_cylinder">
-          <pose>0 0 0.5 0 0 0</pose>
-          <geometry>
-            <cylinder>
-              <radius>0.1</radius>
-              <length>0.9</length>
-            </cylinder>
-          </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-            <specular>0.8 0.8 0.8 1</specular>
-          </material>
         </visual>
         <collision name="col_lower_joint">
           <pose>0 0 0 0 1.5708 0</pose>
