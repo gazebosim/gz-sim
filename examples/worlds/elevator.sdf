@@ -79,7 +79,7 @@
     </model>
 
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/nlamprian/models/Elevator</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Elevator%20v2</uri>
     </include>
 
   </world>
