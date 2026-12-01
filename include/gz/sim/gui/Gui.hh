@@ -112,7 +112,7 @@ namespace gui
   /// \param[in] _waitGui True if the server is waiting for the GUI to decide on
   /// a starting world.
   /// \param[in] _renderEngine --render-engine-gui option
-  /// \param[in] _renderEngineGuiApiBackend --render-engine-gui-api-backend
+  /// \param[in] _renderEngineApiBackend --render-engine-gui-api-backend
   /// option
   /// \return Newly created application.
   GZ_SIM_GUI_VISIBLE
@@ -120,7 +120,7 @@ namespace gui
       int &_argc, char **_argv, const char *_guiConfig,
       const char *_defaultGuiConfig, bool _loadPluginsFromSdf,
       const char *_sdfFile, int _waitGui, const char *_renderEngine = nullptr,
-      const char *_renderEngineGuiApiBackend = nullptr );
+      const char *_renderEngineApiBackend = nullptr );
 }  // namespace gui
 }  // namespace GZ_SIM_VERSION_NAMESPACE
 }  // namespace sim
