@@ -890,3 +890,114 @@ TEST_F(DynamicDetachableJointTest,
     EXPECT_EQ(0, rep.error_code()) << rep.message();
   }
 }
+
+/////////////////////////////////////////////////
+// TEST 6
+// "SelfAttachmentAndTrailingSlashService"
+// Verifies:
+// 1. A <service_name> with a trailing slash advertises <service_name>blocking
+//    without a double slash.
+// 2. Attaching a link to itself (via parent model name or "__model__") is
+//    rejected.
+// 3. Attaching two different links in the same model still succeeds.
+TEST_F(DynamicDetachableJointTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(SelfAttachmentAndTrailingSlashService))
+{
+  const std::string sdfString = R"(
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <world name="self_attach_test">
+    <physics name="fast" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <model name="dual_arm">
+      <pose>0 0 0 0 0 0</pose>
+      <link name="left_arm">
+        <pose>0.10 0 0.14 0 0 0</pose>
+        <gravity>false</gravity>
+        <inertial><mass>1.0</mass></inertial>
+      </link>
+      <link name="right_arm">
+        <pose>0.20 0 0.14 0 0 0</pose>
+        <gravity>false</gravity>
+        <inertial><mass>1.0</mass></inertial>
+      </link>
+      <plugin filename="gz-sim-dynamic-detachable-joint-system"
+              name="gz::sim::systems::DynamicDetachableJoint">
+        <service_name>/self_test/attach_detach/</service_name>
+      </plugin>
+    </model>
+  </world>
+</sdf>)";
+
+  this->StartServerSdfString(sdfString);
+  ASSERT_TRUE(this->server->Run(false, 0, false));
+
+  transport::Node node;
+  const std::string blockingService = "/self_test/attach_detach/blocking";
+
+  // 1. Self-attachment via model name should be rejected.
+  {
+    msgs::AttachDetachRequest req;
+    req.set_parent_link_name("left_arm");
+    req.set_child_model_name("dual_arm");
+    req.set_child_link_name("left_arm");
+    req.set_command(msgs::AttachDetachRequest::ATTACH);
+
+    msgs::Result rep;
+    bool result = false;
+    ASSERT_TRUE(node.Request(blockingService, req, 2000u, rep, result));
+    ASSERT_TRUE(result);
+    EXPECT_EQ(1, rep.error_code()) << rep.message();
+  }
+
+  // 2. Self-attachment via "__model__" should be rejected.
+  {
+    msgs::AttachDetachRequest req;
+    req.set_parent_link_name("left_arm");
+    req.set_child_model_name("__model__");
+    req.set_child_link_name("left_arm");
+    req.set_command(msgs::AttachDetachRequest::ATTACH);
+
+    msgs::Result rep;
+    bool result = false;
+    ASSERT_TRUE(node.Request(blockingService, req, 2000u, rep, result));
+    ASSERT_TRUE(result);
+    EXPECT_EQ(1, rep.error_code()) << rep.message();
+  }
+
+  // 3. Attaching two different links in the same model should succeed.
+  {
+    msgs::AttachDetachRequest req;
+    req.set_parent_link_name("left_arm");
+    req.set_child_model_name("__model__");
+    req.set_child_link_name("right_arm");
+    req.set_command(msgs::AttachDetachRequest::ATTACH);
+
+    msgs::Result rep;
+    bool result = false;
+    ASSERT_TRUE(node.Request(blockingService, req, 2000u, rep, result));
+    ASSERT_TRUE(result);
+    EXPECT_EQ(0, rep.error_code()) << rep.message();
+  }
+
+  // 4. Detach the same-model joint.
+  {
+    msgs::AttachDetachRequest req;
+    req.set_parent_link_name("left_arm");
+    req.set_child_model_name("__model__");
+    req.set_child_link_name("right_arm");
+    req.set_command(msgs::AttachDetachRequest::DETACH);
+
+    msgs::Result rep;
+    bool result = false;
+    ASSERT_TRUE(node.Request(blockingService, req, 2000u, rep, result));
+    ASSERT_TRUE(result);
+    EXPECT_EQ(0, rep.error_code()) << rep.message();
+  }
+
+  this->server->Stop();
+}

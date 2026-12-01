@@ -105,7 +105,10 @@ void DynamicDetachableJoint::Configure(const Entity &_entity,
   }
 
   // Advertise the blocking service
-  const std::string blockingServiceName = this->serviceName + "/blocking";
+  const std::string blockingServiceName =
+      this->serviceName.back() == '/'
+          ? this->serviceName + "blocking"
+          : this->serviceName + "/blocking";
   if (!this->node.Advertise(
       blockingServiceName,
       &DynamicDetachableJoint::OnBlockingServiceRequest, this))
@@ -256,6 +259,17 @@ void DynamicDetachableJoint::PreUpdate(
       {
         std::string msg = "Attach Failed. child link [" +
             key.childLinkName + "] could not be found.";
+        gzerr << msg << std::endl;
+        res.set_error_code(1);
+        res.set_message(msg);
+        reqPtr->promise.set_value(res);
+        continue;
+      }
+
+      if (parentLinkEntity == childLinkEntity)
+      {
+        std::string msg = "Attach Failed. Cannot attach link [" +
+            key.parentLinkName + "] to itself.";
         gzerr << msg << std::endl;
         res.set_error_code(1);
         res.set_message(msg);
@@ -466,6 +480,17 @@ bool DynamicDetachableJoint::ValidateAndCreatePendingRequest(
   {
     case gz::msgs::AttachDetachRequest::ATTACH:
     {
+      if ("__model__" == key.childModelName &&
+          key.parentLinkName == key.childLinkName)
+      {
+        _res.set_error_code(1);
+        _res.set_message(
+            "Invalid request: cannot attach link [" + key.parentLinkName +
+            "] to itself.");
+        gzerr << _res.message() << std::endl;
+        return false;
+      }
+
       // If attach is requested
       if (this->attachedJoints.find(key) != this->attachedJoints.end())
       {
