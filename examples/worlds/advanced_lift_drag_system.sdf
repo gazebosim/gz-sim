@@ -122,7 +122,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                     <geometry>
                     <mesh>
                         <scale>0.1 0.1 0.1</scale>
-                        <uri>https://fuel.gazebosim.org/1.0/frede791/models/Advanced%20Plane/tip/files/meshes/body.dae</uri>
+                        <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Advanced%20Plane%20v2/tip/files/meshes/body.dae</uri>
                     </mesh>
                     </geometry>
                     <material>
@@ -189,7 +189,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                     <geometry>
                     <mesh>
                         <scale>1 1 1</scale>
-                        <uri>https://fuel.gazebosim.org/1.0/frede791/models/Advanced%20Plane/tip/files/meshes/iris_prop_ccw.dae</uri>
+                        <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Advanced%20Plane%20v2/tip/files/meshes/iris_prop_ccw.dae</uri>
                     </mesh>
                     </geometry>
                     <material>
@@ -237,7 +237,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                     <geometry>
                     <mesh>
                         <scale>0.1 0.1 0.1</scale>
-                        <uri>https://fuel.gazebosim.org/1.0/frede791/models/Advanced%20Plane/tip/files/meshes/left_aileron.dae</uri>
+                        <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Advanced%20Plane%20v2/tip/files/meshes/left_aileron.dae</uri>
                     </mesh>
                     </geometry>
                     <material>
@@ -265,7 +265,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                     <geometry>
                         <mesh>
                             <scale>0.1 0.1 0.1</scale>
-                            <uri>https://fuel.gazebosim.org/1.0/frede791/models/Advanced%20Plane/tip/files/meshes/right_aileron.dae</uri>
+                            <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Advanced%20Plane%20v2/tip/files/meshes/right_aileron.dae</uri>
                         </mesh>
                     </geometry>
                     <material>
@@ -293,7 +293,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                     <geometry>
                         <mesh>
                             <scale>0.1 0.1 0.1</scale>
-                            <uri>https://fuel.gazebosim.org/1.0/frede791/models/Advanced%20Plane/tip/files/meshes/left_flap.dae</uri>
+                            <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Advanced%20Plane%20v2/tip/files/meshes/left_flap.dae</uri>
                         </mesh>
                     </geometry>
                     <material>
@@ -321,7 +321,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                     <geometry>
                         <mesh>
                             <scale>0.1 0.1 0.1</scale>
-                            <uri>https://fuel.gazebosim.org/1.0/frede791/models/Advanced%20Plane/tip/files/meshes/right_flap.dae</uri>
+                            <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Advanced%20Plane%20v2/tip/files/meshes/right_flap.dae</uri>
                         </mesh>
                     </geometry>
                     <material>
@@ -349,7 +349,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                     <geometry>
                         <mesh>
                             <scale>0.1 0.1 0.1</scale>
-                            <uri>https://fuel.gazebosim.org/1.0/frede791/models/Advanced%20Plane/tip/files/meshes/elevators.dae</uri>
+                            <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Advanced%20Plane%20v2/tip/files/meshes/elevators.dae</uri>
                         </mesh>
                     </geometry>
                     <material>
@@ -377,7 +377,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                     <geometry>
                     <mesh>
                         <scale>0.1 0.1 0.1</scale>
-                        <uri>https://fuel.gazebosim.org/1.0/frede791/models/Advanced%20Plane/tip/files/meshes/rudder.dae</uri>
+                        <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Advanced%20Plane%20v2/tip/files/meshes/rudder.dae</uri>
                     </mesh>
                     </geometry>
                     <material>
@@ -670,7 +670,7 @@ gz topic -e -t /world/advanced_lift_drag/model/advanced_lift_drag_demo_model/joi
                 <motorConstant>8.54858e-06</motorConstant>
                 <momentConstant>0.01</momentConstant>
                 <commandSubTopic>command/motor_speed</commandSubTopic>
-                <motorNumber>0</motorNumber>
+                <actuator_number>0</actuator_number>
                 <rotorDragCoefficient>8.06428e-05</rotorDragCoefficient>
                 <rollingMomentCoefficient>1e-06</rollingMomentCoefficient>
                 <rotorVelocitySlowdownSim>10</rotorVelocitySlowdownSim>

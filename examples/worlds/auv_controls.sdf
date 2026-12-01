@@ -71,7 +71,7 @@
 
     <include>
       <pose>0 0 1 0 0 1.57</pose>
-      <uri>https://fuel.gazebosim.org/1.0/accurrent/models/MBARI%20Tethys%20LRAUV</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/MBARI%20Tethys%20LRAUV%20v2</uri>
 
       <!-- Joint controllers -->
       <plugin
