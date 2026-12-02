@@ -1801,6 +1801,77 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Physics))
 }
 
 /////////////////////////////////////////////////
+TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(PhysicsMultipleRequests))
+{
+  // Regression test for https://github.com/gazebosim/gz-sim/issues/4292
+  // Multiple set_physics requests sent in the same step should all be applied,
+  // with the last request's values winning.
+
+  // Start server
+  ServerConfig serverConfig;
+  const auto sdfFile = std::string(PROJECT_SOURCE_PATH) +
+    "/test/worlds/shapes.sdf";
+  serverConfig.SetSdfFile(sdfFile);
+
+  Server server(serverConfig);
+
+  EntityComponentManager *ecm{nullptr};
+  test::Relay testSystem;
+  testSystem.OnPreUpdate([&](const UpdateInfo &,
+                             EntityComponentManager &_ecm)
+      {
+        ecm = &_ecm;
+      });
+
+  server.AddSystem(testSystem.systemPtr);
+  server.Run(true, 1, false);
+  ASSERT_NE(nullptr, ecm);
+
+  auto worldEntity = ecm->EntityByComponents(components::World());
+  ASSERT_NE(kNullEntity, worldEntity);
+
+  msgs::Boolean res;
+  bool result;
+  unsigned int timeout = 5000;
+  std::string service{"/world/default/set_physics"};
+  transport::Node node;
+
+  // Send first physics request: step=0.002, gravity=(-2,6,-9)
+  msgs::Physics req1;
+  req1.set_max_step_size(0.002);
+  gz::msgs::Vector3d g1;
+  g1.set_x(-2.0); g1.set_y(6.0); g1.set_z(-9.0);
+  req1.mutable_gravity()->CopyFrom(g1);
+  EXPECT_TRUE(node.Request(service, req1, timeout, res, result));
+  EXPECT_TRUE(result);
+  EXPECT_TRUE(res.data());
+
+  // Send second physics request: step=0.004, gravity=(0,-3,-6)
+  msgs::Physics req2;
+  req2.set_max_step_size(0.004);
+  gz::msgs::Vector3d g2;
+  g2.set_x(0.0); g2.set_y(-3.0); g2.set_z(-6.0);
+  req2.mutable_gravity()->CopyFrom(g2);
+  EXPECT_TRUE(node.Request(service, req2, timeout, res, result));
+  EXPECT_TRUE(result);
+  EXPECT_TRUE(res.data());
+
+  // Run two iterations: first creates PhysicsCmd, second processes it
+  server.Run(true, 2, false);
+
+  auto physicsComp = ecm->Component<components::Physics>(worldEntity);
+  auto gravityComp = ecm->Component<components::Gravity>(worldEntity);
+  ASSERT_NE(nullptr, physicsComp);
+  ASSERT_NE(nullptr, gravityComp);
+
+  // Last request (req2) should win
+  EXPECT_DOUBLE_EQ(0.004, physicsComp->Data().MaxStepSize());
+  EXPECT_DOUBLE_EQ(0.0, gravityComp->Data().X());
+  EXPECT_DOUBLE_EQ(-3.0, gravityComp->Data().Y());
+  EXPECT_DOUBLE_EQ(-6.0, gravityComp->Data().Z());
+}
+
+/////////////////////////////////////////////////
 TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(WheelSlip))
 {
   // Start server

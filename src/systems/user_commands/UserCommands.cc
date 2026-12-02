@@ -1529,12 +1529,9 @@ bool PhysicsCommand::Execute()
     return false;
   }
 
-  if (!this->iface->ecm->EntityHasComponentType(worldEntity,
-    components::PhysicsCmd().TypeId()))
-  {
-    this->iface->ecm->CreateComponent(worldEntity,
-        components::PhysicsCmd(*physicsMsg));
-  }
+  this->iface->ecm->RemoveComponent<components::PhysicsCmd>(worldEntity);
+  this->iface->ecm->CreateComponent(worldEntity,
+      components::PhysicsCmd(*physicsMsg));
 
   return true;
 }
