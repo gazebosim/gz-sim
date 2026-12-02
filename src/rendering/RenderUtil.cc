@@ -35,11 +35,13 @@
 #include <sdf/parser.hh>
 #include <sdf/Scene.hh>
 #include <sdf/SDFImpl.hh>
+#include <sdf/Sky.hh>
 #include <sdf/Visual.hh>
 
 #include <gz/common/Profiler.hh>
 #include <gz/common/Skeleton.hh>
 #include <gz/common/SkeletonAnimation.hh>
+#include <gz/common/Util.hh>
 
 #include <gz/math/Color.hh>
 #include <gz/math/Helpers.hh>
@@ -107,6 +109,30 @@
 
 using namespace gz;
 using namespace sim;
+
+namespace
+{
+/// \brief Find the cubemap texture of a sky.
+/// \param[in] _sky The sky
+/// \return Path of the cubemap, or an empty string if the sky has none or
+/// it can't be found.
+std::string SkyCubemapPath(const sdf::Sky &_sky)
+{
+  // The server loads the world with resolved URIs, so this is usually a
+  // path already. sdf::Sky has no file path to resolve a relative URI
+  // against, so those are looked up like any other file.
+  const std::string &uri = _sky.CubemapUri();
+  if (uri.empty())
+    return uri;
+  std::string path = common::findFile(uri);
+  if (path.empty())
+  {
+    gzerr << "Unable to find sky cubemap [" << uri
+          << "], using the default sky." << std::endl;
+  }
+  return path;
+}
+}  // namespace
 
 // Private data class.
 class gz::sim::RenderUtilPrivate
@@ -1185,6 +1211,9 @@ void RenderUtil::Update()
       this->ShowGrid();
     if (scene.Sky())
     {
+      std::string cubemap = SkyCubemapPath(*scene.Sky());
+      if (!cubemap.empty())
+        this->dataPtr->scene->SetSkyCubemap(cubemap);
       this->dataPtr->scene->SetSkyEnabled(true);
     }
 
