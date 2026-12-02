@@ -72,10 +72,10 @@ TEST(AirSpeedTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_speed_test_world">
       <model name="air_speed_model" namespace="ns">
-        <link name="link">
-          <sensor name="air_speed" type="air_speed">
+        <link name="test_link">
+          <sensor name="test_air_speed" type="air_speed">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </link>
@@ -90,10 +90,10 @@ TEST(AirSpeedTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_speed_test_world">
       <model name="air_speed_model" namespace="ns">
-        <link name="link">
-          <sensor name="air_speed" type="air_speed">
+        <link name="test_link">
+          <sensor name="test_air_speed" type="air_speed">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -108,10 +108,10 @@ TEST(AirSpeedTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_speed_test_world">
       <model name="air_speed_model" namespace="ns">
-        <link name="link">
-          <sensor name="air_speed" type="air_speed">
+        <link name="test_link">
+          <sensor name="test_air_speed" type="air_speed">
           </sensor>
         </link>
       </model>
@@ -125,10 +125,10 @@ TEST(AirSpeedTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_speed_test_world">
       <model name="air_speed_model">
-        <link name="link">
-          <sensor name="air_speed" type="air_speed">
+        <link name="test_link">
+          <sensor name="test_air_speed" type="air_speed">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -140,10 +140,10 @@ TEST(AirSpeedTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_speed_test_world">
       <model name="air_speed_model">
-        <link name="link">
-          <sensor name="air_speed" type="air_speed">
+        <link name="test_link">
+          <sensor name="test_air_speed" type="air_speed">
           </sensor>
         </link>
       </model>
@@ -151,5 +151,5 @@ TEST(AirSpeedTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "model/air_speed_model/link/link/sensor/air_speed/air_speed");
+    "model/air_speed_model/link/test_link/sensor/test_air_speed/air_speed");
 }
