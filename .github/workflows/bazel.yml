@@ -24,5 +24,9 @@ jobs:
         [
           {"folder": ".", "bzlmodEnabled": false}
         ]
+      # Disable external_cache on main so unpinned archive_overrides always
+      # fetch the latest commits instead of restoring stale snapshots keyed
+      # only on MODULE.bazel.
+      external_cache: "false"
       exclude_windows: true
       bazel_test_command: "bazel test --repo_env=CC=clang --repo_env=CXX=clang++ --test_output=errors //..."
