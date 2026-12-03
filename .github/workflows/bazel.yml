@@ -25,4 +25,10 @@ jobs:
           {"folder": ".", "bzlmodEnabled": false}
         ]
       exclude_windows: true
-      bazel_test_command: "bazel test --repo_env=CC=clang --repo_env=CXX=clang++ --test_output=errors //..."
+      cache_save: ${{ github.event_name == 'push' }}
+      repository_cache: "false"
+      # Skip caching C++ link and archive outputs in Bazel's disk cache (using
+      # +no-cache rather than +no-remote-cache so --disk_cache honors it).
+      # Compiled object files remain cached while avoiding multi-GB duplication
+      # of statically linked plugins/tests under GitHub's 10 GB cache limit.
+      bazel_test_command: "bazel test --repo_env=CC=clang --repo_env=CXX=clang++ --test_output=errors --modify_execution_info=CppLink=+no-cache,CppArchive=+no-cache //..."
