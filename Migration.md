@@ -5,7 +5,7 @@ Deprecated code produces compile-time warnings. These warning serve as
 notification to users that their code should be upgraded. The next major
 release will remove the deprecated code.
 
-## Gazebo Sim 8.15.X to 8.16.X
+## Gazebo Sim 8.15.0 to 8.16.0
 
 * **Buoyancy**
   * The graded buoyancy mode now accounts for the orientation of each
