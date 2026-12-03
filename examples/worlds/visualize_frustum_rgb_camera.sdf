@@ -1,6 +1,12 @@
 <?xml version="1.0" ?>
 <sdf version="1.10">
   <world name="camera_info_frustum_visualization">
+    <scene>
+      <ambient>0.2 0.2 0.2 1</ambient>
+      <sky>
+        <cubemap_uri>https://fuel.gazebosim.org/1.0/jrivero/models/Overcast Sky/tip/files/files/overcast_soil_puresky.dds</cubemap_uri>
+      </sky>
+    </scene>
 
     <plugin
       filename="gz-sim-scene-broadcaster-system"
@@ -49,15 +55,10 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <plane>
-              <normal>0 0 1</normal>
-              <size>20 20</size>
-            </plane>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Polished Concrete Floor/tip/files/meshes/floor_concrete.glb</uri>
+            </mesh>
           </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-          </material>
         </visual>
       </link>
     </model>

@@ -16,6 +16,12 @@
 
 <sdf version="1.6">
   <world name="camera_video_record_pendulum">
+    <scene>
+      <ambient>0.2 0.2 0.2 1</ambient>
+      <sky>
+        <cubemap_uri>https://fuel.gazebosim.org/1.0/jrivero/models/Overcast Sky/tip/files/files/overcast_soil_puresky.dds</cubemap_uri>
+      </sky>
+    </scene>
 
     <physics name="1ms" type="ignored">
       <max_step_size>0.001</max_step_size>
@@ -60,16 +66,10 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <plane>
-              <normal>0 0 1</normal>
-              <size>100 100</size>
-            </plane>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Polished Concrete Floor/tip/files/meshes/floor_concrete.glb</uri>
+            </mesh>
           </geometry>
-          <material>
-            <ambient>0.8 0.8 0.8 1</ambient>
-            <diffuse>0.8 0.8 0.8 1</diffuse>
-            <specular>0.8 0.8 0.8 1</specular>
-          </material>
         </visual>
       </link>
     </model>
