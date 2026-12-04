@@ -93,16 +93,11 @@
 
       <link name="camera_link">
         <visual name="camera_body">
-          <pose>0 0 0 0 0 0</pose>
           <geometry>
-            <box>
-              <size>0.2 0.2 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/camera.glb</uri>
+            </mesh>
           </geometry>
-          <material>
-            <ambient>0.2 0.2 0.8 1</ambient>
-            <diffuse>0.2 0.2 0.8 1</diffuse>
-          </material>
         </visual>
 
         <sensor name="rgb_camera" type="camera">
@@ -142,9 +137,9 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <box>
-              <size>0.1 0.1 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/camera.glb</uri>
+            </mesh>
           </geometry>
         </visual>
         <sensor name='logical_camera' type='logical_camera'>

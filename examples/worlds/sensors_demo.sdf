@@ -303,9 +303,9 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <box>
-              <size>0.1 0.1 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/depth_camera.glb</uri>
+            </mesh>
           </geometry>
         </visual>
         <sensor name="cameras_alone" type="camera">
@@ -368,9 +368,9 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <box>
-              <size>0.1 0.1 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/camera_lidar.glb</uri>
+            </mesh>
           </geometry>
         </visual>
         <sensor name="camera" type="camera">
@@ -444,9 +444,9 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <box>
-              <size>0.1 0.1 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/depth_camera.glb</uri>
+            </mesh>
           </geometry>
         </visual>
         <sensor name="rgbd_camera" type="rgbd_camera">
@@ -491,9 +491,9 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <box>
-              <size>0.1 0.1 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/thermal_camera.glb</uri>
+            </mesh>
           </geometry>
         </visual>
         <sensor name="thermal_camera" type="thermal_camera">

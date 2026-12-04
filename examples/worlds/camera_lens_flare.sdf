@@ -316,9 +316,9 @@
       <link name="link">
         <visual name="visual">
           <geometry>
-            <box>
-              <size>0.1 0.1 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/wide_camera.glb</uri>
+            </mesh>
           </geometry>
         </visual>
         <sensor name="wide_angle_camera" type="wideanglecamera">
@@ -358,9 +358,9 @@
       <link name="link">
         <visual name="visual">
           <geometry>
-            <box>
-              <size>0.1 0.1 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/camera.glb</uri>
+            </mesh>
           </geometry>
         </visual>
         <sensor name="camera" type="camera">
