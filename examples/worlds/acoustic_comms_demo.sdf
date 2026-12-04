@@ -71,7 +71,7 @@
 
     <include>
       <pose>0 0 1 0 0 1.57</pose>
-      <uri>https://fuel.gazebosim.org/1.0/accurrent/models/MBARI Tethys LRAUV</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/MBARI Tethys LRAUV v2</uri>
 
       <!-- Acoustic comms endpoint -->
       <plugin
@@ -177,7 +177,7 @@
 
     <include>
       <pose>15 0 1 0 0 1.57</pose>
-      <uri>https://fuel.gazebosim.org/1.0/accurrent/models/MBARI Tethys LRAUV</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/MBARI Tethys LRAUV v2</uri>
       <name>triton</name>
 
       <!-- Acoustic comms endpoint -->
@@ -284,7 +284,7 @@
 
     <include>
       <pose>-15 0 1 0 0 1.57</pose>
-      <uri>https://fuel.gazebosim.org/1.0/accurrent/models/MBARI Tethys LRAUV</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/MBARI Tethys LRAUV v2</uri>
       <name>daphne</name>
 
       <!-- Acoustic comms endpoint -->

@@ -8,8 +8,9 @@
   arm until it hits its stop and throws the projectile at the tower, and at
   three seconds it lowers the arm again.
 
-  The projectile and the crates come from the kinematic_workshop collection
-  on Fuel and are downloaded on the first run:
+  The projectile and the crates are PBR versions of the kinematic_workshop
+  collection, published on the jrivero Fuel account, and are downloaded on
+  the first run:
   https://app.gazebosim.org/caguero/fuel/collections/kinematic_workshop
 
   Run it with:
@@ -393,39 +394,39 @@
     </model>
 
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_small</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_small</uri>
       <name>projectile</name>
       <pose>-0.75 0 0.46 0 0 0</pose>
     </include>
 
     <!-- A tower of six crates -->
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_1</name>
       <pose>2.3 0 0.12 0 0 0</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_light</uri>
       <name>crate_2</name>
       <pose>2.3 0 0.36 0 0 0</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_3</name>
       <pose>2.3 0 0.6 0 0 0</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_light</uri>
       <name>crate_4</name>
       <pose>2.3 0 0.84 0 0 0</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_5</name>
       <pose>2.3 0 1.08 0 0 0</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_light</uri>
       <name>crate_6</name>
       <pose>2.3 0 1.32 0 0 0</pose>
     </include>
