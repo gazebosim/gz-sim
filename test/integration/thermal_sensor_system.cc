@@ -91,12 +91,9 @@ TEST_F(ThermalSensorTest,
   // Run server
   server.Run(true, 1, false);
 
-  double resolution = 0;
-  double minTemp = std::numeric_limits<double>::max();
-  double maxTemp = 0.0;
+  const unsigned int width = 320u;
+  const unsigned int height = 240u;
   std::map<std::string, math::Temperature> entityTemp;
-  std::string name;
-  sdf::Sensor sensorSdf;
 
   {
     auto ecm = server.EcmScope();
@@ -116,48 +113,42 @@ TEST_F(ThermalSensorTest,
           return true;
         });
 
-    ecm->Each<components::ThermalCamera, components::Name>(
-        [&](const gz::sim::Entity &_id,
+    bool foundCamera = false;
+    ecm->Each<components::ThermalCamera,
+              components::Name,
+              components::TemperatureLinearResolution,
+              components::TemperatureRange>(
+        [&](const gz::sim::Entity &,
             const components::ThermalCamera *_sensor,
-            const components::Name *_name) -> bool
+            const components::Name *_name,
+            const components::TemperatureLinearResolution *_resolution,
+            const components::TemperatureRange *_tempRange) -> bool
         {
-          // store temperature data
-          sensorSdf = _sensor->Data();
-          name = _name->Data();
+          foundCamera = true;
 
-          auto resolutionComp =
-              ecm->Component<components::TemperatureLinearResolution>(_id);
-          if (resolutionComp)
-            resolution = resolutionComp->Data();
-
-          auto temperatureRangeComp =
-              ecm->Component<components::TemperatureRange>(_id);
-          if (temperatureRangeComp)
+          // verify camera properties from sdf
+          EXPECT_EQ("thermal_camera_invalid", _name->Data());
+          const sdf::Camera *cameraSdf = _sensor->Data().CameraSensor();
+          EXPECT_NE(nullptr, cameraSdf);
+          if (cameraSdf)
           {
-            auto info = temperatureRangeComp->Data();
-            minTemp = info.min.Kelvin();
-            maxTemp = info.max.Kelvin();
+            EXPECT_EQ(width, cameraSdf->ImageWidth());
+            EXPECT_EQ(height, cameraSdf->ImageHeight());
+            EXPECT_EQ(sdf::PixelFormatType::L_INT8, cameraSdf->PixelFormat());
           }
+
+          // verify camera properties set through plugin
+          // the resolution, min and max are invalid range values. gz-sim
+          // should print out warnings and use default values
+          EXPECT_DOUBLE_EQ(0.0, _resolution->Data());
+          auto info = _tempRange->Data();
+          EXPECT_DOUBLE_EQ(999.0, info.min.Kelvin());
+          EXPECT_DOUBLE_EQ(-590.0, info.max.Kelvin());
+
           return true;
         });
+    EXPECT_TRUE(foundCamera);
   }
-
-  // verify camera properties from sdf
-  unsigned int width = 320u;
-  unsigned int height = 240u;
-  EXPECT_EQ("thermal_camera_invalid", name);
-  const sdf::Camera *cameraSdf = sensorSdf.CameraSensor();
-  ASSERT_NE(nullptr, cameraSdf);
-  EXPECT_EQ(width, cameraSdf->ImageWidth());
-  EXPECT_EQ(height, cameraSdf->ImageHeight());
-  EXPECT_EQ(sdf::PixelFormatType::L_INT8, cameraSdf->PixelFormat());
-
-  // verify camera properties set through plugin
-  // the resolution, min and max are invalid range values. gz-sim should
-  // print out warnings and use default values
-  EXPECT_DOUBLE_EQ(0.0, resolution);
-  EXPECT_DOUBLE_EQ(999.0, minTemp);
-  EXPECT_DOUBLE_EQ(-590.0, maxTemp);
 
   // verify temperature of heat source
   const std::string sphereVisual = "sphere_visual";
