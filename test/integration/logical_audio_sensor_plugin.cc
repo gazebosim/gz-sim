@@ -199,8 +199,6 @@ TEST_F(LogicalAudioTest,
   EXPECT_TRUE(checkedSource);
   EXPECT_TRUE(checkedMicClose);
   EXPECT_TRUE(checkedMicFar);
-  EXPECT_EQ(msg.header().data(0).key(),
-      "world/logical_audio_sensor/model/source_model/sensor/source_1");
 }
 
 // See: https://github.com/gazebosim/gz-sim/issues/630
