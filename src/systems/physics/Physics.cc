@@ -62,6 +62,7 @@
 #include <gz/physics/FixedJoint.hh>
 #include <gz/physics/GetContacts.hh>
 #include <gz/physics/GetBoundingBox.hh>
+#include <gz/physics/GetBatchRayIntersection.hh>
 #include <gz/physics/GetEntities.hh>
 #include <gz/physics/GetRayIntersection.hh>
 #include <gz/physics/Joint.hh>
@@ -532,6 +533,21 @@ class gz::sim::systems::PhysicsPrivate
             MinimumFeatureList,
             physics::GetRayIntersectionFromLastStepFeature>{};
 
+  /// \brief Feature list for batched ray intersection queries.
+  public: struct BatchRayIntersectionFeatureList : physics::FeatureList<
+            MinimumFeatureList,
+            physics::GetBatchRayIntersectionFromLastStepFeature>{};
+
+  /// \brief Per-entity cached batch ray query buffers to avoid per-step
+  /// heap allocation. Input is cleared and refilled each step; output retains
+  /// its allocated capacity so the physics engine can reuse it.
+  public: struct BatchRayCacheEntry {
+    using BatchWorld = physics::World3d<BatchRayIntersectionFeatureList>;
+    std::vector<BatchWorld::RayQuery> input;
+    BatchWorld::BatchedRayIntersectionData output;
+  };
+  public: std::unordered_map<Entity, BatchRayCacheEntry> batchRayCache;
+
   /// \brief Feature list to change contacts before they are applied to physics.
   public: struct SetContactPropertiesCallbackFeatureList :
             physics::FeatureList<
@@ -552,9 +568,15 @@ class gz::sim::systems::PhysicsPrivate
   public: using ExtraContactData = GCFeature::ExtraContactDataT<Policy>;
 
   /// \brief A contact is described by a contactPoint and the corresponding
-  /// extraContactData which we bundle in a pair data structure
-  public: using ContactData = std::pair<const WorldShapeType::ContactPoint *,
-                                const ExtraContactData *>;
+  /// extraContactData, plus whether this entry is indexed under collision2
+  /// (in which case normal and force, defined on collision1 by gz-physics,
+  /// must be negated).
+  public: struct ContactData
+  {
+    const WorldShapeType::ContactPoint *point{nullptr};
+    const ExtraContactData *extra{nullptr};
+    bool swapped{false};
+  };
   /// \brief Each contact object we get from gz-physics contains the EntityPtrs
   /// of the two colliding entities and other data about the contact such as the
   /// position and extra contact date (wrench, normal and penetration depth).
@@ -575,6 +597,11 @@ class gz::sim::systems::PhysicsPrivate
     auto mapIt = _map.begin();
     for (int i = 0; i < _msg.contact_size(); ++i, ++mapIt)
     {
+      if (_msg.contact(i).collision2().id() != mapIt->first)
+      {
+        return false;
+      }
+
       const auto &contactData = mapIt->second;
       if (_msg.contact(i).position_size() !=
           static_cast<int>(contactData.size()))
@@ -586,7 +613,7 @@ class gz::sim::systems::PhysicsPrivate
       {
         const auto &contact = contactData[j];
         auto pos1 = _msg.contact(i).position(j);
-        auto pos2 = contact.first->point;
+        auto pos2 = contact.point->point;
 
         if (!math::equal(pos1.x(), pos2.x(), 1e-6) ||
             !math::equal(pos1.y(), pos2.y(), 1e-6) ||
@@ -595,11 +622,13 @@ class gz::sim::systems::PhysicsPrivate
           return false;
         }
 
-        if(contact.second != nullptr)
+        if (contact.extra != nullptr)
         {
+          const double sign = contact.swapped ? -1.0 : 1.0;
+
           // Compare normals
           auto normal1 = _msg.contact(i).normal(j);
-          auto normal2 = contact.second->normal;
+          const auto normal2 = sign * contact.extra->normal;
           if (!math::equal(normal1.x(), normal2.x(), 1e-6) ||
               !math::equal(normal1.y(), normal2.y(), 1e-6) ||
               !math::equal(normal1.z(), normal2.z(), 1e-6))
@@ -608,7 +637,7 @@ class gz::sim::systems::PhysicsPrivate
           }
           // Compare body1 and body2 forces
           auto body1force1 = _msg.contact(i).wrench(j).body_1_wrench().force();
-          auto body1force2 = contact.second->force;
+          const auto body1force2 = sign * contact.extra->force;
           if (!math::equal(body1force1.x(), body1force2.x(), 1e-6) ||
               !math::equal(body1force1.y(), body1force2.y(), 1e-6) ||
               !math::equal(body1force1.z(), body1force2.z(), 1e-6))
@@ -617,10 +646,17 @@ class gz::sim::systems::PhysicsPrivate
           }
 
           auto body2force1 = _msg.contact(i).wrench(j).body_2_wrench().force();
-          auto body2force2 = -contact.second->force;
+          const auto body2force2 = -sign * contact.extra->force;
           if (!math::equal(body2force1.x(), body2force2.x(), 1e-6) ||
               !math::equal(body2force1.y(), body2force2.y(), 1e-6) ||
               !math::equal(body2force1.z(), body2force2.z(), 1e-6))
+          {
+            return false;
+          }
+
+          // Compare penetration depth
+          if (!math::equal(_msg.contact(i).depth(j), contact.extra->depth,
+                           1e-9))
           {
             return false;
           }
@@ -784,6 +820,7 @@ class gz::sim::systems::PhysicsPrivate
           ContactFeatureList,
           GravityFeatureList,
           RayIntersectionFeatureList,
+          BatchRayIntersectionFeatureList,
           SetContactPropertiesCallbackFeatureList,
           NestedModelFeatureList,
           CollisionDetectorFeatureList,
@@ -4332,9 +4369,10 @@ void PhysicsPrivate::UpdateCollisions(EntityComponentManager &_ecm)
 
     if (coll1Entity != kNullEntity && coll2Entity != kNullEntity)
     {
-      ContactData data = std::make_pair(&contactPoint, extraContactData);
-      entityContactMap[coll1Entity][coll2Entity].push_back(data);
-      entityContactMap[coll2Entity][coll1Entity].push_back(data);
+      entityContactMap[coll1Entity][coll2Entity].push_back(
+          ContactData{&contactPoint, extraContactData, false});
+      entityContactMap[coll2Entity][coll1Entity].push_back(
+          ContactData{&contactPoint, extraContactData, true});
     }
   }
 
@@ -4395,35 +4433,37 @@ void PhysicsPrivate::UpdateCollisions(EntityComponentManager &_ecm)
           for (const auto &contact : contactData)
           {
             auto *position = contactMsg->add_position();
-            position->set_x(contact.first->point.x());
-            position->set_y(contact.first->point.y());
-            position->set_z(contact.first->point.z());
+            position->set_x(contact.point->point.x());
+            position->set_y(contact.point->point.y());
+            position->set_z(contact.point->point.z());
 
             // Check if the extra contact data exists,
             // since not all physics engines support it.
             // Then, fill the msg with extra data.
-            if(contact.second != nullptr)
+            if (contact.extra != nullptr)
             {
+              const double sign = contact.swapped ? -1.0 : 1.0;
+
               auto *normal = contactMsg->add_normal();
-              normal->set_x(contact.second->normal.x());
-              normal->set_y(contact.second->normal.y());
-              normal->set_z(contact.second->normal.z());
+              normal->set_x(sign * contact.extra->normal.x());
+              normal->set_y(sign * contact.extra->normal.y());
+              normal->set_z(sign * contact.extra->normal.z());
 
               auto *wrench = contactMsg->add_wrench();
               auto *body1Wrench = wrench->mutable_body_1_wrench();
               auto *body1Force = body1Wrench->mutable_force();
-              body1Force->set_x(contact.second->force.x());
-              body1Force->set_y(contact.second->force.y());
-              body1Force->set_z(contact.second->force.z());
+              body1Force->set_x(sign * contact.extra->force.x());
+              body1Force->set_y(sign * contact.extra->force.y());
+              body1Force->set_z(sign * contact.extra->force.z());
 
               // The force on the second body is equal and opposite
               auto *body2Wrench = wrench->mutable_body_2_wrench();
               auto *body2Force = body2Wrench->mutable_force();
-              body2Force->set_x(-contact.second->force.x());
-              body2Force->set_y(-contact.second->force.y());
-              body2Force->set_z(-contact.second->force.z());
+              body2Force->set_x(-sign * contact.extra->force.x());
+              body2Force->set_y(-sign * contact.extra->force.y());
+              body2Force->set_z(-sign * contact.extra->force.z());
 
-              contactMsg->add_depth(contact.second->depth);
+              contactMsg->add_depth(contact.extra->depth);
             }
           }
         }
@@ -4449,6 +4489,77 @@ void PhysicsPrivate::UpdateRayIntersections(EntityComponentManager &_ecm)
     return;
   }
 
+  // Prefer the batched ray intersection API when available.
+  auto worldBatchRayFeature =
+      this->entityWorldMap
+        .EntityCast<BatchRayIntersectionFeatureList>(worldEntity);
+
+  if (worldBatchRayFeature)
+  {
+    using BatchWorld = physics::World3d<BatchRayIntersectionFeatureList>;
+    using RayQuery = BatchWorld::RayQuery;
+    using RayIntersection = BatchWorld::RayIntersection;
+
+    _ecm.Each<components::RaycastData,
+              components::NeedsRaycast,
+              components::WorldPose>(
+        [&](const Entity &_entity,
+            components::RaycastData *_raycastData,
+            components::NeedsRaycast *_needsRaycast,
+            const components::WorldPose *_worldPose) -> bool
+        {
+          if (!_needsRaycast->Data())
+            return true;
+          _needsRaycast->Data() = false;
+
+          const auto &rays = _raycastData->Data().rays;
+          auto &results = _raycastData->Data().results;
+          results.clear();
+          results.reserve(rays.size());
+
+          const auto &entityWorldPose = _worldPose->Data();
+
+          auto &cache = this->batchRayCache[_entity];
+          auto &batchInput = cache.input;
+          auto &batchOutput = cache.output;
+          batchInput.clear();
+          batchInput.reserve(rays.size());
+          for (const auto &ray : rays)
+          {
+            RayQuery q;
+            q.origin = math::eigen3::convert(
+              entityWorldPose.Pos() +
+              entityWorldPose.Rot().RotateVector(ray.start));
+            q.target = math::eigen3::convert(
+              entityWorldPose.Pos() +
+              entityWorldPose.Rot().RotateVector(ray.end));
+            batchInput.push_back(q);
+          }
+
+          worldBatchRayFeature->GetBatchRayIntersectionFromLastStep(
+            batchInput, batchOutput);
+
+          for (const auto &hit :
+              batchOutput.Get<std::vector<RayIntersection>>())
+          {
+            auto &result = results.emplace_back();
+
+            const math::Vector3d intersectionPoint =
+              math::eigen3::convert(hit.point);
+            result.point = entityWorldPose.Rot().RotateVectorReverse(
+              intersectionPoint - entityWorldPose.Pos());
+
+            result.fraction = hit.fraction;
+
+            const math::Vector3d normal = math::eigen3::convert(hit.normal);
+            result.normal = entityWorldPose.Rot().RotateVectorReverse(normal);
+          }
+          return true;
+        });
+    return;
+  }
+
+  // Fallback: single-ray intersection
   auto worldRayIntersectionFeature =
       this->entityWorldMap.EntityCast<RayIntersectionFeatureList>(worldEntity);
 
@@ -4466,34 +4577,35 @@ void PhysicsPrivate::UpdateRayIntersections(EntityComponentManager &_ecm)
     return;
   }
 
-  // Go through each entity that has a RaycastData components, trace the
+  // Go through each entity that has a RaycastData component, trace the
   // rays and store the results
   _ecm.Each<components::RaycastData,
-            components::Pose>(
-      [&](const Entity &_entity,
+            components::NeedsRaycast,
+            components::WorldPose>(
+      [&](const Entity & /*_entity*/,
           components::RaycastData *_raycastData,
-          components::Pose */*_pose*/) -> bool
+          components::NeedsRaycast *_needsRaycast,
+          const components::WorldPose *_worldPose) -> bool
       {
-        // Retrieve the rays from the RaycastData component
+        if (!_needsRaycast->Data())
+          return true;
+        _needsRaycast->Data() = false;
+
         const auto &rays = _raycastData->Data().rays;
 
-        // Clear the previous results
         auto &results = _raycastData->Data().results;
         results.clear();
         results.reserve(rays.size());
 
-        // Get the entity's world pose
-        const auto &entityWorldPose = worldPose(_entity, _ecm);
+        const auto &entityWorldPose = _worldPose->Data();
 
         for (const auto &ray : rays)
         {
-          // Convert ray to world frame
           const math::Vector3d rayStart = entityWorldPose.Pos() +
             entityWorldPose.Rot().RotateVector(ray.start);
           const math::Vector3d rayEnd = entityWorldPose.Pos() +
             entityWorldPose.Rot().RotateVector(ray.end);
 
-          // Perform ray intersection
           auto rayIntersection =
             worldRayIntersectionFeature->GetRayIntersectionFromLastStep(
               math::eigen3::convert(rayStart),
@@ -4503,10 +4615,8 @@ void PhysicsPrivate::UpdateRayIntersections(EntityComponentManager &_ecm)
             rayIntersection.Get<
               physics::World3d<RayIntersectionFeatureList>::RayIntersection>();
 
-          results.emplace_back();
-          auto &result = results.back();
+          auto &result = results.emplace_back();
 
-          // Convert result to entity frame and store
           const math::Vector3d intersectionPoint =
             math::eigen3::convert(rayIntersectionResult.point);
           result.point = entityWorldPose.Rot().RotateVectorReverse(
@@ -4518,6 +4628,14 @@ void PhysicsPrivate::UpdateRayIntersections(EntityComponentManager &_ecm)
             math::eigen3::convert(rayIntersectionResult.normal);
           result.normal = entityWorldPose.Rot().RotateVectorReverse(normal);
         }
+        return true;
+      });
+
+  _ecm.EachRemoved<components::RaycastData>(
+      [&](const Entity &_entity,
+          const components::RaycastData *) -> bool
+      {
+        this->batchRayCache.erase(_entity);
         return true;
       });
 }

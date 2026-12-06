@@ -1,5 +1,140 @@
 ## Gazebo Sim 8.x
 
+### Gazebo Sim 8.16.0 (2026-12-03)
+
+1. Add CpuLidar system plugin with optimized physics raycasting
+    * [Pull request #4327](https://github.com/gazebosim/gz-sim/pull/4327)
+
+1. doc: resolve Doxygen section collision, ref parsing, and parameter warnings
+    * [Pull request #4298](https://github.com/gazebosim/gz-sim/pull/4298)
+
+1. AdvancedLiftDrag: preserve aerodynamic force at zero angle of attack
+    * [Pull request #4293](https://github.com/gazebosim/gz-sim/pull/4293)
+
+1. Physics: compare contact penetration depth in contactsEql
+    * [Pull request #4300](https://github.com/gazebosim/gz-sim/pull/4300)
+
+1. SceneManager: skip loading the skin mesh for actors without a skin
+    * [Pull request #4286](https://github.com/gazebosim/gz-sim/pull/4286)
+
+1. Physics: flip contact normal and force when indexed under collision2
+    * [Pull request #4266](https://github.com/gazebosim/gz-sim/pull/4266)
+
+1. JointController: update the shared PID once per step
+    * [Pull request #4288](https://github.com/gazebosim/gz-sim/pull/4288)
+
+1. Sensors: continue without global illumination when the engine has no VCT
+    * [Pull request #4199](https://github.com/gazebosim/gz-sim/pull/4199)
+
+1. ForceTorque: shift the wrench to the sensor origin before rotating it
+    * [Pull request #4241](https://github.com/gazebosim/gz-sim/pull/4241)
+
+1. Apply the particle scatter ratio field in SceneManager
+    * [Pull request #4190](https://github.com/gazebosim/gz-sim/pull/4190)
+
+1. PosePublisher: document default values of system parameters
+    * [Pull request #4220](https://github.com/gazebosim/gz-sim/pull/4220)
+
+1. doc: fix wording and duplicate words in headers, tutorials, and tests
+    * [Pull request #4219](https://github.com/gazebosim/gz-sim/pull/4219)
+
+1. Fix SYSTEM argument order in target_include_directories for backward
+    * [Pull request #4228](https://github.com/gazebosim/gz-sim/pull/4228)
+
+1. Add TimelinePublisher system
+    * [Pull request #4097](https://github.com/gazebosim/gz-sim/pull/4097)
+
+1. Add global odometry frame offset support to OdometryPublisher
+    * [Pull request #4181](https://github.com/gazebosim/gz-sim/pull/4181)
+
+1. Make sure to pass physics SDF to gz-physics
+    * [Pull request #4091](https://github.com/gazebosim/gz-sim/pull/4091)
+
+1. Cleanup for ComponentInspectorEditor/ModelEditor
+    * [Pull request #4083](https://github.com/gazebosim/gz-sim/pull/4083)
+
+1. Fix hierarchy inconsistency when serializing + deserializing state
+    * [Pull request #3840](https://github.com/gazebosim/gz-sim/pull/3840)
+
+1. Physics system: cache failed EntityCast results
+    * [Pull request #4069](https://github.com/gazebosim/gz-sim/pull/4069)
+
+1. Wait for the thruster command before stepping in the thruster test
+    * [Pull request #4011](https://github.com/gazebosim/gz-sim/pull/4011)
+
+1. fix: Set GZ_IP on all types of tests
+    * [Pull request #4054](https://github.com/gazebosim/gz-sim/pull/4054)
+
+1. DiffDrive: Add support for custom enable topic
+    * [Pull request #4004](https://github.com/gazebosim/gz-sim/pull/4004)
+
+1. Fix flaky ApplyLinkWrench topic tests
+    * [Pull request #3870](https://github.com/gazebosim/gz-sim/pull/3870)
+
+1. Use the SPDX identifier Apache-2.0 in the license declaration
+    * [Pull request #4017](https://github.com/gazebosim/gz-sim/pull/4017)
+
+1. Decouple linear and angular limits in MecanumDrive
+    * [Pull request #3344](https://github.com/gazebosim/gz-sim/pull/3344)
+
+1. Use floating-point aspect ratio for thermal camera range
+    * [Pull request #3998](https://github.com/gazebosim/gz-sim/pull/3998)
+
+1. JointStatePublisher: build joint message once, update fields in place
+    * [Pull request #3853](https://github.com/gazebosim/gz-sim/pull/3853)
+
+1. Fix HasEqualityOperator trait for types with templated equality operators
+    * [Pull request #3951](https://github.com/gazebosim/gz-sim/pull/3951)
+
+1. ECM: return early from EachNew and EachRemoved when no entity is new or marked for removal
+    * [Pull request #3966](https://github.com/gazebosim/gz-sim/pull/3966)
+
+1. Add an example world with a stack of 5 x 5 x 5 boxes
+    * [Pull request #3973](https://github.com/gazebosim/gz-sim/pull/3973)
+
+1. Avoid copying cached physics step output
+    * [Pull request #3850](https://github.com/gazebosim/gz-sim/pull/3850)
+
+1. Cache physics step output
+    * [Pull request #3685](https://github.com/gazebosim/gz-sim/pull/3685)
+
+1. Improve performance of `ECM::Entit(y|ies)ByComponents` and `ECM::ChildrenByComponents`
+    * [Pull request #3526](https://github.com/gazebosim/gz-sim/pull/3526)
+
+1. Use transport::Node::Subscriber RAII in test helper Subscription
+    * [Pull request #3932](https://github.com/gazebosim/gz-sim/pull/3932)
+
+1. Allow glTF and GLB files to be read as animations in SceneManager
+    * [Pull request #3911](https://github.com/gazebosim/gz-sim/pull/3911)
+
+1. Fix assumptions for tracked vehicle test
+    * [Pull request #3918](https://github.com/gazebosim/gz-sim/pull/3918)
+
+1. Compute the duck volume expectation from the mesh instead of a baked constant
+    * [Pull request #3912](https://github.com/gazebosim/gz-sim/pull/3912)
+
+1. Build and fix VisualizeFrustum GUI plugin on gz-sim8
+    * [Pull request #3877](https://github.com/gazebosim/gz-sim/pull/3877)
+
+1. Use SetComponentData in Link velocity setters
+    * [Pull request #3746](https://github.com/gazebosim/gz-sim/pull/3746)
+
+1. Reduce Sensors wait-loop CPU load and read system time atomically in SimulationRunner
+    * [Pull request #3900](https://github.com/gazebosim/gz-sim/pull/3900)
+
+1. Fix graded buoyancy for rotated collision shapes
+    * [Pull request #3903](https://github.com/gazebosim/gz-sim/pull/3903)
+
+1. Skip light visual lookup when matchLightWithVisuals has no entry
+    * [Pull request #3866](https://github.com/gazebosim/gz-sim/pull/3866)
+
+1. Fix sensors.sdf example world
+    * [Pull request #3895](https://github.com/gazebosim/gz-sim/pull/3895)
+
+1. Infrastructure
+    * [Pull request #3522](https://github.com/gazebosim/gz-sim/pull/3522)
+    * [Pull request #3861](https://github.com/gazebosim/gz-sim/pull/3861)
+
 ### Gazebo Sim 8.15.0 (2026-08-11)
 
 1. Fix quaternion sign-flip causing angular velocity spikes (#3834)

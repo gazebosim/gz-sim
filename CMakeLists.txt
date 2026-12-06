@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.10.2 FATAL_ERROR)
 #============================================================================
 # Initialize the project
 #============================================================================
-project(gz-sim8 VERSION 8.15.0)
+project(gz-sim8 VERSION 8.16.0)
 set (GZ_DISTRIBUTION "Harmonic")
 
 #============================================================================
@@ -144,6 +144,7 @@ gz_find_package(gz-sensors8 REQUIRED VERSION 8.2.0
     air_pressure
     air_speed
     altimeter
+    cpu_lidar
     imu
     force_torque
     logical_camera
