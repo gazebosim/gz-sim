@@ -13,6 +13,29 @@ release will remove the deprecated code.
     derivatives (e.g. `<xUabsU>`, `<yVabsV>`) already incorporate fluid
     density. Existing SDF files that specify `<water_density>` will continue
     to load without error; the parameter is simply ignored.
+  * **Hydrodynamics**: A current loaded from environmental data
+    (`<lookup_current_x|y|z>`) no longer silences the current topic and
+    `<default_current>`; the two are added. A world that set both relied
+    on the topic being ignored and now sees their sum.
+
+* **Hydrodynamics**
+  * The Coriolis terms of the plugin's added mass (`<xDotU>` and the other
+    added mass parameters) had the wrong sign and now follow Fossen's
+    equation. A body with more added mass in sway than in surge is now
+    turned broadside to its motion (the Munk moment), as it is with the
+    physics engine's `<fluid_added_mass>`; it used to be turned nose on.
+    Models that set these parameters and were tuned around the old
+    behavior may need retuning, or `<disable_coriolis>true</disable_coriolis>`
+    to switch the term off. The LRAUV example worlds now set that flag, as
+    the LRAUV project's own model does: with its coefficients the Munk
+    moment makes the vehicle directionally unstable.
+  * A link's `<fluid_added_mass>` is now found even when no other system
+    has created the link's world pose component. The Coriolis correction
+    in an ocean current and the error for added mass given both in the
+    link and in the plugin now always apply to such a link.
+  * The plugin no longer applies its own Coriolis force, from its added
+    mass parameters, to a link with `<fluid_added_mass>`: the physics
+    engine already applies it.
 
 * **Buoyancy**
   * The buoyant force now acts at the collision geometry's centroid instead
@@ -48,8 +71,9 @@ release will remove the deprecated code.
     base pointer is no longer supported.
 
 * **Deprecations**
-  * **AckermannSteering**: The `<sub_topic>` SDF parameter originally prefixes
-    the specified value with `/model/{model_name}/`.
+  * **System topic configuration:**: The `<sub_topic>` SDF parameter in
+    `AckermannSteering`, `JointController`, and `JointPositionController`
+    originally prefixes the specified value with `/model/{model_name}/`.
 
     With the new model namespace support, `<sub_topic>` uses the model namespace
     as the prefix when one is specified, while preserving the original behavior
@@ -199,6 +223,43 @@ release will remove the deprecated code.
     * `ComponentTypesWithPeriodicChanges` is significantly more expensive in
       the new architecture and had no users so it has been deprecated.
 
+  * **VelocityControl**: The `<link_name>` SDF parameter originally creates a
+    command topic `/model/{model_name}/link/{link_name}/cmd_vel` for each
+    specified link.
+
+    With the new model namespace support, the default link command topic uses
+    the model namespace as the prefix when one is specified, while preserving
+    the original behavior otherwise.
+
+    The `<link_name>` parameter is now deprecated. Users are encouraged to use
+    `<link>` instead, which also supports an optional `<topic>` element for
+    customizing the link command topic. Relative topics are prefixed with the
+    model namespace when specified, while absolute topics (starting with `/`)
+    remain unchanged.
+
+    For example, the following configuration:
+
+    ```xml
+    <model name="robot1">
+      <plugin ...>
+        <link_name>base_link</link_name>
+      </plugin>
+    </model>
+    ```
+
+    Can be replaced with:
+
+    ```xml
+    <model name="robot1" namespace="/model/{name}">
+      <plugin ...>
+        <link>
+          <name>base_link</name>
+          <topic>link/base_link/cmd_vel<topic>
+        </link>
+      </plugin>
+    </model>
+    ```
+    Both configurations resolve to `/model/robot1/link/base_link/cmd_vel`.
 
 * **Breaking Changes**
   * Plugins for entities spawned into the world should now be able to
