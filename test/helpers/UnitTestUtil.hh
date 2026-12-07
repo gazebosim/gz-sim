@@ -26,6 +26,9 @@
 #include <sdf/Model.hh>
 #include <sdf/Plugin.hh>
 
+#include "gz/sim/components/Model.hh"
+#include "gz/sim/components/Name.hh"
+#include "gz/sim/components/ParentEntity.hh"
 #include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/EventManager.hh"
 #include "gz/sim/SdfEntityCreator.hh"
@@ -177,6 +180,47 @@ inline void LoadModelContext(
   sdf::Plugin pluginSdf;
   LoadModelContextImpl(_sdfString, _ecm, _eventMgr, _entity, pluginSdf, false);
 }
+
+/////////////////////////////////////////////////
+/// \brief Load a world and its model from an SDF string, create entities, and copy the
+/// model's first plugin SDF.
+/// \param[in] _sdfString The SDF string to load.
+/// \param[in] _ecm Mutable reference to ECM.
+/// \param[in] _eventMgr Event manager used while creating entities.
+/// \param[out] _modelEntity The entity corresponding to the model.
+/// \param[out] _pluginSdf Copy of the Model's first plugin SDF.
+inline void LoadWorldModelContext(
+  const std::string &_sdfString,
+  EntityComponentManager &_ecm,
+  EventManager &_eventMgr,
+  Entity &_modelEntity,
+  sdf::Plugin &_pluginSdf)
+{
+  sdf::Root root;
+  root.LoadSdfString(_sdfString);
+
+  ASSERT_EQ(1u, root.WorldCount());
+  const sdf::World *worldSdf = root.WorldByIndex(0);
+  ASSERT_NE(nullptr, worldSdf);
+
+  ASSERT_EQ(1u, worldSdf->ModelCount());
+  const sdf::Model *modelSdf = worldSdf->ModelByIndex(0);
+  ASSERT_NE(nullptr, modelSdf);
+
+  ASSERT_FALSE(modelSdf->Plugins().empty());
+  _pluginSdf = modelSdf->Plugins()[0];
+
+  SdfEntityCreator entityCreator(_ecm, _eventMgr);
+  auto worldEntity = entityCreator.CreateEntities(worldSdf);
+  ASSERT_NE(kNullEntity, worldEntity);
+
+  _modelEntity = _ecm.EntityByComponents(
+    components::Model(),
+    components::Name(modelSdf->Name()),
+    components::ParentEntity(worldEntity));
+  ASSERT_NE(kNullEntity, _modelEntity);
+}
+
 } // namespace gz::sim::test
 
 #endif  // GZ_SIM_UNIT_TEST_UTIL_HH_

@@ -156,11 +156,11 @@ class gz::sim::systems::DiffDrivePrivate
   /// \brief A mutex to protect the target velocity command.
   public: std::mutex mutex;
 
-  /// \brief frame_id from sdf.
-  public: std::string sdfFrameId;
+  /// \brief Resolved frame_id
+  public: std::string frameId;
 
-  /// \brief child_frame_id from sdf.
-  public: std::string sdfChildFrameId;
+  /// \brief Resolved child_frame_id.
+  public: std::string childFrameId;
 };
 
 //////////////////////////////////////////////////
@@ -431,11 +431,19 @@ void DiffDrive::Configure(const Entity &_entity,
       resolvedTopicNames.tfTopic);
   }
 
-  if (_sdf->HasElement("frame_id"))
-    this->dataPtr->sdfFrameId = _sdf->Get<std::string>("frame_id");
+  FrameIdOptions frameIdOptions;
+  frameIdOptions.sdfElementName = "frame_id";
+  frameIdOptions.defaultFrameIdSuffix = "odom";
+  frameIdOptions.legacyFrameId = this->dataPtr->model.Name(_ecm) + "/odom";
+  frameIdOptions.scopeSearchFromParent = false;
+  this->dataPtr->frameId = resolvedFrameId(_ecm, _sdf, frameIdOptions, _entity);
 
-  if (_sdf->HasElement("child_frame_id"))
-    this->dataPtr->sdfChildFrameId = _sdf->Get<std::string>("child_frame_id");
+  FrameIdOptions childFrameIdOptions;
+  const auto &linkName = this->dataPtr->canonicalLink.Name(_ecm);
+  childFrameIdOptions.sdfElementName = "child_frame_id";
+  childFrameIdOptions.defaultFrameIdSuffix = linkName.value_or("");
+  childFrameIdOptions.legacyFrameId = linkName ? this->dataPtr->model.Name(_ecm) + "/" + linkName.value() : "";
+  this->dataPtr->childFrameId = resolvedFrameId(_ecm, _sdf, childFrameIdOptions, this->dataPtr->canonicalLink.Entity());
 }
 
 //////////////////////////////////////////////////
@@ -565,6 +573,18 @@ DiffDrive::TopicNames DiffDrive::ResolvedTopicNames() const
 }
 
 //////////////////////////////////////////////////
+std::string DiffDrive::ResolvedFrameId() const
+{
+  return this->dataPtr->frameId;
+}
+
+//////////////////////////////////////////////////
+std::string DiffDrive::ResolvedChildFrameId() const
+{
+  return this->dataPtr->childFrameId;
+}
+
+//////////////////////////////////////////////////
 void DiffDrivePrivate::UpdateOdometry(const UpdateInfo &_info,
     const EntityComponentManager &_ecm)
 {
@@ -621,31 +641,11 @@ void DiffDrivePrivate::UpdateOdometry(const UpdateInfo &_info,
   // Set the frame id.
   auto frame = msg.mutable_header()->add_data();
   frame->set_key("frame_id");
-  if (this->sdfFrameId.empty())
-  {
-    frame->add_value(this->model.Name(_ecm) + "/odom");
-  }
-  else
-  {
-    frame->add_value(this->sdfFrameId);
-  }
+  frame->add_value(this->frameId);
 
-  std::optional<std::string> linkName = this->canonicalLink.Name(_ecm);
-  if (this->sdfChildFrameId.empty())
-  {
-    if (linkName)
-    {
-      auto childFrame = msg.mutable_header()->add_data();
-      childFrame->set_key("child_frame_id");
-      childFrame->add_value(this->model.Name(_ecm) + "/" + *linkName);
-    }
-  }
-  else
-  {
-    auto childFrame = msg.mutable_header()->add_data();
-    childFrame->set_key("child_frame_id");
-    childFrame->add_value(this->sdfChildFrameId);
-  }
+  auto childFrame = msg.mutable_header()->add_data();
+  childFrame->set_key("child_frame_id");
+  childFrame->add_value(this->childFrameId);
 
   // Construct the Pose_V/tf message and publish it.
   msgs::Pose_V tfMsg;
