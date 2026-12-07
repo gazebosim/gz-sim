@@ -161,6 +161,10 @@ class gz::sim::systems::DiffDrivePrivate
 
   /// \brief Resolved child_frame_id.
   public: std::string childFrameId;
+
+  /// True to publish a vector of poses. False to publish individual pose
+  /// msgs.
+  public: bool usePoseV{true};
 };
 
 //////////////////////////////////////////////////
@@ -427,8 +431,11 @@ void DiffDrive::Configure(const Entity &_entity,
   {
     gzmsg << "DiffDrive publishing tf messages on ["
           << resolvedTopicNames.tfTopic << "]" << std::endl;
-    this->dataPtr->tfPub = this->dataPtr->node.Advertise<msgs::Pose_V>(
-      resolvedTopicNames.tfTopic);
+    this->dataPtr->usePoseV =
+      _sdf->Get<bool>("use_pose_vector_msg", this->dataPtr->usePoseV).first;
+    this->dataPtr->tfPub = this->dataPtr->usePoseV
+      ? this->dataPtr->node.Advertise<msgs::Pose_V>(resolvedTopicNames.tfTopic)
+      : this->dataPtr->node.Advertise<msgs::Pose>(resolvedTopicNames.tfTopic);
   }
 
   FrameIdOptions frameIdOptions;
@@ -648,15 +655,23 @@ void DiffDrivePrivate::UpdateOdometry(const UpdateInfo &_info,
   childFrame->add_value(this->childFrameId);
 
   // Construct the Pose_V/tf message and publish it.
-  msgs::Pose_V tfMsg;
-  msgs::Pose *tfMsgPose = tfMsg.add_pose();
-  tfMsgPose->mutable_header()->CopyFrom(*msg.mutable_header());
-  tfMsgPose->mutable_position()->CopyFrom(msg.mutable_pose()->position());
-  tfMsgPose->mutable_orientation()->CopyFrom(msg.mutable_pose()->orientation());
+  msgs::Pose tfPose;
+  tfPose.mutable_header()->CopyFrom(*msg.mutable_header());
+  tfPose.mutable_position()->CopyFrom(msg.mutable_pose()->position());
+  tfPose.mutable_orientation()->CopyFrom(msg.mutable_pose()->orientation());
 
   // Publish the messages
+  if (this->usePoseV)
+  {
+    msgs::Pose_V tfMsg;
+    tfMsg.add_pose()->CopyFrom(tfPose);
+    this->tfPub.Publish(tfMsg);
+  }
+  else
+  {
+    this->tfPub.Publish(tfPose);
+  }
   this->odomPub.Publish(msg);
-  this->tfPub.Publish(tfMsg);
 }
 
 //////////////////////////////////////////////////
