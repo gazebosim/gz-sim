@@ -371,10 +371,9 @@ void JointTrajectoryController::Configure(
   }
 
   // Get additional parameters from SDF
-  if (_sdf->HasElement("use_header_start_time"))
+  if (auto headerStartTimeElem = _sdf->FindElement("use_header_start_time"))
   {
-    this->dataPtr->useHeaderStartTime =
-        _sdf->FindElement("use_header_start_time")->Get<bool>();
+    this->dataPtr->useHeaderStartTime = headerStartTimeElem->Get<bool>();
   }
   else
   {
