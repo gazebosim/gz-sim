@@ -46,6 +46,7 @@
 #include "gz/sim/components/DepthCamera.hh"
 #include "gz/sim/components/ForceTorque.hh"
 #include "gz/sim/components/Geometry.hh"
+#include "gz/sim/components/CpuLidar.hh"
 #include "gz/sim/components/GpuLidar.hh"
 #include "gz/sim/components/Gravity.hh"
 #include "gz/sim/components/Imu.hh"
@@ -53,6 +54,7 @@
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/JointAxis.hh"
 #include "gz/sim/components/JointType.hh"
+#include "gz/sim/components/Kinematic.hh"
 #include "gz/sim/components/LaserRetro.hh"
 #include "gz/sim/components/Level.hh"
 #include "gz/sim/components/LevelEntityNames.hh"
@@ -721,6 +723,15 @@ Entity SdfEntityCreator::CreateEntities(const sdf::Link *_link)
         linkEntity, components::GravityEnabled(false));
   }
 
+  // The kinematic state of a link that does not set <kinematic> depends on
+  // the <kinematic><enabled> parameter of the Physics system, so only create
+  // the component when the SDF sets it explicitly.
+  if (_link->Element() && _link->Element()->HasElement("kinematic"))
+  {
+    this->dataPtr->ecm->CreateComponent(
+        linkEntity, components::Kinematic(_link->Kinematic()));
+  }
+
   // Visuals
   for (uint64_t visualIndex = 0; visualIndex < _link->VisualCount();
       ++visualIndex)
@@ -1125,11 +1136,11 @@ Entity SdfEntityCreator::CreateEntities(const sdf::Sensor *_sensor)
   }
   else if (_sensor->Type() == sdf::SensorType::LIDAR)
   {
-    // \todo(anyone) Implement CPU-based lidar
-    // this->dataPtr->ecm->CreateComponent(sensorEntity,
-    //     components::Lidar(*_sensor));
-    gzwarn << "Sensor type LIDAR not supported yet. Try using"
-      << "a GPU LIDAR instead." << std::endl;
+    this->dataPtr->ecm->CreateComponent(sensorEntity,
+        components::CpuLidar(*_sensor));
+
+    this->dataPtr->ecm->CreateComponent(sensorEntity,
+        components::WorldPose(math::Pose3d::Zero));
   }
   else if (_sensor->Type() == sdf::SensorType::DEPTH_CAMERA)
   {
