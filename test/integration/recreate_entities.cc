@@ -62,24 +62,6 @@ class RecreateEntitiesFixture : public InternalFixture<::testing::Test>
         });
   }
 
-  /// \brief Add components::Recreate to all models in the server's ECM.
-  /// \param[in] _server Server instance.
-  public: void RecreateAllModels(Server &_server)
-  {
-    auto ecm = _server.EcmScope();
-    ASSERT_TRUE(ecm.Valid());
-    this->RecreateAllModels(*ecm);
-  }
-
-  /// \brief Verify that no model entities have components::Recreate in the ECM.
-  /// \param[in] _ecm Entity Component Manager.
-  public: void ExpectNoRecreateEntities(const EntityComponentManager &_ecm)
-  {
-    auto entities = _ecm.EntitiesByComponents(
-        components::Model(), components::Recreate());
-    EXPECT_TRUE(entities.empty());
-  }
-
   /// \brief Verify that no model entities have components::Recreate in the
   /// server's ECM.
   /// \param[in] _server Server instance.
@@ -87,7 +69,9 @@ class RecreateEntitiesFixture : public InternalFixture<::testing::Test>
   {
     auto ecm = _server.EcmScope();
     ASSERT_TRUE(ecm.Valid());
-    this->ExpectNoRecreateEntities(*ecm);
+    auto entities = ecm->EntitiesByComponents(
+        components::Model(), components::Recreate());
+    EXPECT_TRUE(entities.empty());
   }
 };
 
