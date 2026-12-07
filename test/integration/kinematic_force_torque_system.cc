@@ -166,7 +166,7 @@ std::string ProbeModelSdf(const std::string &_tipCollisionXml,
     </model>)xml";
 }
 
-const std::string kSphereTipXml = R"xml(
+const char kSphereTipXml[] = R"xml(
   <collision name="tip_col">
     <pose>0.10 0 -0.10 0 0 0</pose>
     <geometry><sphere><radius>0.05</radius></sphere></geometry>
