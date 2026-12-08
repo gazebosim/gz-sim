@@ -280,35 +280,29 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogPlaybackStatistics))
   config.SetLogPlaybackPath(logPath);
 
   Server server(config);
+  server.Run(true, 10, false);
 
-  test::Relay testSystem;
   std::chrono::steady_clock::time_point startTime;
   std::chrono::steady_clock::time_point endTime;
-  testSystem.OnPostUpdate(
-      [&](const UpdateInfo &, const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::LogPlaybackStatistics>(
-            [&](const Entity &,
-                const components::LogPlaybackStatistics *_logStatComp)->bool
-            {
-              auto startSeconds =
-                _logStatComp->Data().start_time().sec();
-              auto startNanoseconds =
-                _logStatComp->Data().start_time().nsec();
-              auto endSeconds =
-                _logStatComp->Data().end_time().sec();
-              auto endNanoseconds =
-                _logStatComp->Data().end_time().nsec();
-              startTime =
-                math::secNsecToTimePoint(startSeconds, startNanoseconds);
-              endTime =
-                math::secNsecToTimePoint(endSeconds, endNanoseconds);
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-  server.Run(true, 10, false);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    bool found = false;
+    ecm->Each<components::LogPlaybackStatistics>(
+        [&](const Entity &,
+            const components::LogPlaybackStatistics *_logStatComp) -> bool
+        {
+          found = true;
+          auto startSeconds = _logStatComp->Data().start_time().sec();
+          auto startNanoseconds = _logStatComp->Data().start_time().nsec();
+          auto endSeconds = _logStatComp->Data().end_time().sec();
+          auto endNanoseconds = _logStatComp->Data().end_time().nsec();
+          startTime = math::secNsecToTimePoint(startSeconds, startNanoseconds);
+          endTime = math::secNsecToTimePoint(endSeconds, endNanoseconds);
+          return true;
+        });
+    EXPECT_TRUE(found);
+  }
 
   auto startTimePair = math::timePointToSecNsec(startTime);
   auto endTimePair = math::timePointToSecNsec(endTime);
@@ -866,33 +860,31 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
   config.SetLogPlaybackPath(logPath);
 
   Server server(config);
-
-  test::Relay testSystem;
-  math::Pose3d spherePose;
-  bool sphereFound{false};
-  testSystem.OnPostUpdate(
-      [&](const UpdateInfo &, const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Pose, components::Name>(
-            [&](const Entity &,
-                const components::Pose *_pose,
-                const components::Name *_name)->bool
-            {
-              if (_name->Data() == "sphere")
-              {
-                sphereFound = true;
-                spherePose = _pose->Data();
-                return false;
-              }
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
   server.Run(true, 10, false);
 
-  EXPECT_TRUE(sphereFound);
-  sphereFound = false;
+  auto readSpherePose = [&server](math::Pose3d &_pose)
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    bool sphereFound{false};
+    ecm->Each<components::Pose, components::Name>(
+        [&](const Entity &,
+            const components::Pose *_poseComp,
+            const components::Name *_name) -> bool
+        {
+          if (_name->Data() == "sphere")
+          {
+            sphereFound = true;
+            _pose = _poseComp->Data();
+            return false;
+          }
+          return true;
+        });
+    EXPECT_TRUE(sphereFound);
+  };
+
+  math::Pose3d spherePose;
+  readSpherePose(spherePose);
 
   math::Pose3d initialSpherePose(0, 1.5, 0.5, 0, 0, 0);
   EXPECT_EQ(initialSpherePose, spherePose);
@@ -921,8 +913,7 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
     // update cycle
     server.Run(true, 2, false);
 
-    EXPECT_TRUE(sphereFound);
-    sphereFound = false;
+    readSpherePose(spherePose);
 
     EXPECT_GT(latestSpherePose.Pos().Z(), spherePose.Pos().Z())
         << "Seconds: [" << i << "]";
@@ -940,8 +931,7 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
 
   server.Run(true, 3, false);
 
-  EXPECT_TRUE(sphereFound);
-  sphereFound = false;
+  readSpherePose(spherePose);
 
   EXPECT_EQ(initialSpherePose, spherePose);
 
@@ -960,8 +950,7 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
 
     server.Run(true, 2, false);
 
-    EXPECT_TRUE(sphereFound);
-    sphereFound = false;
+    readSpherePose(spherePose);
 
     EXPECT_LT(latestSpherePose.Pos().Z(), spherePose.Pos().Z())
         << "Seconds: [" << i << "]";
@@ -1130,24 +1119,23 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControlLevels))
   config.SetLogPlaybackPath(logPath);
 
   Server server(config);
-
-  test::Relay testSystem;
-
-  std::vector<Entity> entityGraph;
-
-  testSystem.OnPostUpdate(
-      [&](const UpdateInfo &, const EntityComponentManager &_ecm)
-      {
-        entityGraph = _ecm.EntitiesVector();
-      });
-
-  server.AddSystem(testSystem.systemPtr);
   server.Run(true, 10, false);
 
+  auto readEntities = [&server]() -> std::set<uint64_t>
+  {
+    std::set<uint64_t> entities;
+    auto ecm = server.EcmScope();
+    EXPECT_TRUE(ecm.Valid());
+    if (!ecm.Valid())
+      return entities;
+
+    for (const auto &v : ecm->EntitiesVector())
+      entities.insert(v);
+    return entities;
+  };
+
   // store the entities at the beginning of playback
-  std::set<uint64_t> entitiesAtTime0;
-  for (const auto &v : entityGraph)
-    entitiesAtTime0.insert(v);
+  std::set<uint64_t> entitiesAtTime0 = readEntities();
 
   // verify there are entities at the beginning of the playback
   EXPECT_TRUE(!entitiesAtTime0.empty());
@@ -1175,9 +1163,7 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControlLevels))
   server.Run(true, 2, false);
 
   // store entities at time A
-  std::set<uint64_t> entitiesAtTimeA;
-  for (const auto &v : entityGraph)
-    entitiesAtTimeA.insert(v);
+  std::set<uint64_t> entitiesAtTimeA = readEntities();
 
   // Seek forward again
   req.mutable_seek()->set_sec(timeB);
@@ -1193,9 +1179,7 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControlLevels))
   server.Run(true, 1, false);
 
   // store entities at time B
-  std::set<uint64_t> entitiesAtTimeB;
-  for (const auto &v : entityGraph)
-    entitiesAtTimeB.insert(v);
+  std::set<uint64_t> entitiesAtTimeB = readEntities();
 
   // the entities at time B should be different from time A as levels get
   // loaded and unloaded
@@ -1216,9 +1200,7 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControlLevels))
   server.Run(true, 1, false);
 
   // store another set of entities at time A after jumping back in time
-  std::set<uint64_t> entitiesAtTimeAA;
-  for (const auto &v : entityGraph)
-    entitiesAtTimeAA.insert(v);
+  std::set<uint64_t> entitiesAtTimeAA = readEntities();
 
   // verify the entities are the same at time A
   EXPECT_EQ(entitiesAtTimeA.size(), entitiesAtTimeAA.size());
@@ -1245,9 +1227,7 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControlLevels))
   server.Run(true, 1, false);
 
   // store another set of entities at time 0 after rewind
-  std::set<uint64_t> entitiesAtTime00;
-  for (const auto &v : entityGraph)
-    entitiesAtTime00.insert(v);
+  std::set<uint64_t> entitiesAtTime00 = readEntities();
 
   // verify the entities are the same at beginning of playback
   EXPECT_EQ(entitiesAtTime0.size(), entitiesAtTime00.size());
