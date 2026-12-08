@@ -4,6 +4,7 @@ set(tests
   ackermann_steering_system.cc
   actor.cc
   acoustic_comms.cc
+  advanced_lift_drag_system.cc
   air_pressure_system.cc
   air_speed_system.cc
   altimeter_system.cc
@@ -17,6 +18,7 @@ set(tests
   collada_world_exporter.cc
   components.cc
   contact_system.cc
+  cpu_lidar_system.cc
   detachable_joint.cc
   diff_drive_system.cc
   each_new_removed.cc
@@ -85,6 +87,7 @@ set(tests
   timeline_publisher.cc
   touch_plugin.cc
   tracked_vehicle_system.cc
+  trajectory_follower_system.cc
   triggered_publisher.cc
   user_commands.cc
   velocity_control_system.cc
