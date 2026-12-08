@@ -60,91 +60,66 @@ class SdfFrameSemanticsTest : public InternalFixture<::testing::Test>
 
     EXPECT_FALSE(this->server->Running());
     EXPECT_FALSE(*this->server->Running(0));
-    this->server->Run(true, 1, false);
-
-    // Hold on to the ECM while the test sets things up. Step() lets go of it
-    // while the server runs.
-    this->ecm = this->server->EcmScope();
-    if (!this->ecm.Valid())
+    if (!this->server->Run(true, 1, false))
     {
-      return ::testing::AssertionFailure()
-        << "Failed to get access to the EntityComponentManager";
-    }
-
-    this->creator =
-        std::make_unique<SdfEntityCreator>(*this->ecm, this->dummyEventMgr);
-    return ::testing::AssertionSuccess();
-  }
-
-  /// \brief Step the server once. The ECM scope can't be held while the
-  /// server runs, so it's released and then taken again afterwards.
-  public: ::testing::AssertionResult Step()
-  {
-    this->ecm.Reset();
-    this->server->Run(true, 1, false);
-    this->ecm = this->server->EcmScope();
-    if (!this->ecm.Valid())
-    {
-      return ::testing::AssertionFailure()
-        << "Failed to get access to the EntityComponentManager";
+      return ::testing::AssertionFailure() << "Failed to run the server";
     }
     return ::testing::AssertionSuccess();
   }
 
-  public: void SpawnModelSDF(const std::string &_sdfString)
+  public: void SpawnModelSDF(EntityComponentManager &_ecm,
+      const std::string &_sdfString)
   {
-    ASSERT_NE(this->server, nullptr);
-    ASSERT_NE(this->creator, nullptr);
-
     sdf::Root root;
     sdf::Errors errors = root.LoadSdfString(_sdfString);
     EXPECT_TRUE(errors.empty());
     ASSERT_NE(nullptr, root.Model());
 
-    Entity modelEntity = this->creator->CreateEntities(root.Model());
-    Entity worldEntity = this->ecm->EntityByComponents(components::World());
-    this->creator->SetParent(modelEntity, worldEntity);
+    // We won't use the event manager but it's required to create an
+    // SdfEntityCreator
+    EventManager dummyEventMgr;
+    SdfEntityCreator creator(_ecm, dummyEventMgr);
+    Entity modelEntity = creator.CreateEntities(root.Model());
+    Entity worldEntity = _ecm.EntityByComponents(components::World());
+    creator.SetParent(modelEntity, worldEntity);
   }
 
-  public: Model GetModel(const std::string &_name)
+  public: Model GetModel(const EntityComponentManager &_ecm,
+      const std::string &_name)
   {
-    return Model(this->ecm->EntityByComponents(
+    return Model(_ecm.EntityByComponents(
         components::Model(), components::Name(_name)));
   }
 
-  public: sim::Model GetChildModel(Entity _parent, const std::string &_name)
+  public: sim::Model GetChildModel(const EntityComponentManager &_ecm,
+      Entity _parent, const std::string &_name)
   {
     return sim::Model(
-      this->ecm->EntityByComponents(
+      _ecm.EntityByComponents(
         components::Model(),
         components::ParentEntity(_parent),
         components::Name(_name)));
   }
 
-  public: math::Pose3d GetPose(Entity _entity)
+  public: math::Pose3d GetPose(const EntityComponentManager &_ecm,
+      Entity _entity)
   {
-    auto poseComp = this->ecm->Component<components::Pose>(_entity);
+    auto poseComp = _ecm.Component<components::Pose>(_entity);
     // Use EXPECT since we can't use ASSERT here
     EXPECT_NE(poseComp, nullptr);
     return poseComp->Data();
   }
 
-  public: math::Pose3d GetWorldPose(Entity _entity)
+  public: math::Pose3d GetWorldPose(const EntityComponentManager &_ecm,
+      Entity _entity)
   {
-    auto poseComp = this->ecm->Component<components::WorldPose>(_entity);
+    auto poseComp = _ecm.Component<components::WorldPose>(_entity);
     // Use EXPECT since we can't use ASSERT here
     EXPECT_NE(poseComp, nullptr);
     return poseComp->Data();
   }
 
   public: std::unique_ptr<Server> server;
-  // Keep this after the server: members are destroyed in reverse order, so
-  // the scope is released before the server shuts down (which needs the lock)
-  public: Server::EcmGuard ecm;
-  // We won't use the event manager but it's required to create an
-  // SdfEntityCreator
-  public: EventManager dummyEventMgr;
-  public: std::unique_ptr<SdfEntityCreator> creator;
 };
 
 // See https://github.com/gazebosim/gz-sim/issues/1175
@@ -165,28 +140,37 @@ TEST_F(SdfFrameSemanticsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LinkRelativeTo))
   )sdf";
 
   ASSERT_TRUE(this->StartServer());
-  this->SpawnModelSDF(modelSdf);
-
-  auto model = this->GetModel("M");
-  ASSERT_TRUE(model.Valid(*this->ecm));
-
-  Entity link2 = model.LinkByName(*this->ecm, "L2");
-  EXPECT_NE(link2, kNullEntity);
 
   // Expect the pose of L2 relative to model to be 0 0 1 0 0 pi
   math::Pose3d expRelPose(0, 0, 1, 0, 0, GZ_PI);
   math::Pose3d expWorldPose(0, 0, 3, 0, 0, GZ_PI);
+  Entity link2{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    this->SpawnModelSDF(*ecm, modelSdf);
 
-  EXPECT_EQ(expRelPose, this->GetPose(link2));
+    auto model = this->GetModel(*ecm, "M");
+    ASSERT_TRUE(model.Valid(*ecm));
 
-  // Create WorldPose component to be populated by physics
-  this->ecm->CreateComponent(link2, components::WorldPose());
+    link2 = model.LinkByName(*ecm, "L2");
+    EXPECT_NE(link2, kNullEntity);
+
+    EXPECT_EQ(expRelPose, this->GetPose(*ecm, link2));
+
+    // Create WorldPose component to be populated by physics
+    ecm->CreateComponent(link2, components::WorldPose());
+  }
 
   // Step once and check
-  ASSERT_TRUE(this->Step());
+  ASSERT_TRUE(this->server->Run(true, 1, false));
 
-  EXPECT_EQ(expRelPose, this->GetPose(link2));
-  EXPECT_EQ(expWorldPose, this->GetWorldPose(link2));
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(expRelPose, this->GetPose(*ecm, link2));
+    EXPECT_EQ(expWorldPose, this->GetWorldPose(*ecm, link2));
+  }
 }
 
 TEST_F(SdfFrameSemanticsTest, JointRelativeTo)
@@ -218,26 +202,31 @@ TEST_F(SdfFrameSemanticsTest, JointRelativeTo)
   )sdf";
 
   ASSERT_TRUE(this->StartServer());
-  this->SpawnModelSDF(modelSdf);
 
-  auto model = this->GetModel("M");
-  ASSERT_TRUE(model.Valid(*this->ecm));
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    this->SpawnModelSDF(*ecm, modelSdf);
 
-  Entity link2 = model.LinkByName(*this->ecm, "L2");
-  EXPECT_NE(link2, kNullEntity);
+    auto model = this->GetModel(*ecm, "M");
+    ASSERT_TRUE(model.Valid(*ecm));
 
-  Entity joint1 = model.JointByName(*this->ecm, "J1");
-  EXPECT_NE(joint1, kNullEntity);
+    Entity link2 = model.LinkByName(*ecm, "L2");
+    EXPECT_NE(link2, kNullEntity);
 
-  Entity joint2 = model.JointByName(*this->ecm, "J2");
-  EXPECT_NE(joint2, kNullEntity);
+    Entity joint1 = model.JointByName(*ecm, "J1");
+    EXPECT_NE(joint1, kNullEntity);
 
-  // Create WorldPose component to be populated by physics
-  this->ecm->CreateComponent(joint1, components::WorldPose());
-  this->ecm->CreateComponent(joint2, components::WorldPose());
+    Entity joint2 = model.JointByName(*ecm, "J2");
+    EXPECT_NE(joint2, kNullEntity);
+
+    // Create WorldPose component to be populated by physics
+    ecm->CreateComponent(joint1, components::WorldPose());
+    ecm->CreateComponent(joint2, components::WorldPose());
+  }
 
   // Step once and check
-  ASSERT_TRUE(this->Step());
+  ASSERT_TRUE(this->server->Run(true, 1, false));
 
   // Expect the pose of J1 relative to model to be the same as L2 (default
   // behavior)
@@ -247,8 +236,8 @@ TEST_F(SdfFrameSemanticsTest, JointRelativeTo)
   // behavior due to "relative_to='L2'")
   // TODO(anyone) Enable the following expectations when a joint's WorldPose
   // can be computed by gz-physics.
-  // EXPECT_EQ(expWorldPose, this->GetWorldPose(joint1));
-  // EXPECT_EQ(expWorldPose, this->GetWorldPose(joint2));
+  // EXPECT_EQ(expWorldPose, this->GetWorldPose(*ecm, joint1));
+  // EXPECT_EQ(expWorldPose, this->GetWorldPose(*ecm, joint2));
 }
 
 TEST_F(SdfFrameSemanticsTest, VisualCollisionRelativeTo)
@@ -276,35 +265,46 @@ TEST_F(SdfFrameSemanticsTest, VisualCollisionRelativeTo)
   )sdf";
 
   ASSERT_TRUE(this->StartServer());
-  this->SpawnModelSDF(modelSdf);
-
-  auto model = this->GetModel("M");
-  ASSERT_TRUE(model.Valid(*this->ecm));
-
-  Entity link2 = model.LinkByName(*this->ecm, "L2");
-  EXPECT_NE(link2, kNullEntity);
-
-  Entity visual = this->ecm->EntityByComponents(
-      components::ParentEntity(link2), components::Name("v1"),
-      components::Visual());
-  EXPECT_NE(visual, kNullEntity);
-
-  Entity collision = this->ecm->EntityByComponents(
-      components::ParentEntity(link2), components::Name("c1"),
-      components::Collision());
-  EXPECT_NE(collision, kNullEntity);
 
   // Expect the pose of v1 and relative to L2 (their parent link) to be the same
   // as the pose of L1 relative to L2
   math::Pose3d expPose(0, 0, -1, 0, 0, 0);
-  EXPECT_EQ(expPose, this->GetPose(visual));
-  EXPECT_EQ(expPose, this->GetPose(collision));
+  Entity visual{kNullEntity};
+  Entity collision{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    this->SpawnModelSDF(*ecm, modelSdf);
+
+    auto model = this->GetModel(*ecm, "M");
+    ASSERT_TRUE(model.Valid(*ecm));
+
+    Entity link2 = model.LinkByName(*ecm, "L2");
+    EXPECT_NE(link2, kNullEntity);
+
+    visual = ecm->EntityByComponents(
+        components::ParentEntity(link2), components::Name("v1"),
+        components::Visual());
+    EXPECT_NE(visual, kNullEntity);
+
+    collision = ecm->EntityByComponents(
+        components::ParentEntity(link2), components::Name("c1"),
+        components::Collision());
+    EXPECT_NE(collision, kNullEntity);
+
+    EXPECT_EQ(expPose, this->GetPose(*ecm, visual));
+    EXPECT_EQ(expPose, this->GetPose(*ecm, collision));
+  }
 
   // Step once and check, the pose should still be close to its initial pose
-  ASSERT_TRUE(this->Step());
+  ASSERT_TRUE(this->server->Run(true, 1, false));
 
-  EXPECT_EQ(expPose, this->GetPose(visual));
-  EXPECT_EQ(expPose, this->GetPose(collision));
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(expPose, this->GetPose(*ecm, visual));
+    EXPECT_EQ(expPose, this->GetPose(*ecm, collision));
+  }
 }
 
 TEST_F(SdfFrameSemanticsTest, ExplicitFramesWithLinks)
@@ -331,34 +331,44 @@ TEST_F(SdfFrameSemanticsTest, ExplicitFramesWithLinks)
   )sdf";
 
   ASSERT_TRUE(this->StartServer());
-  this->SpawnModelSDF(modelSdf);
-
-  auto model = this->GetModel("M");
-  ASSERT_TRUE(model.Valid(*this->ecm));
-
-  Entity link1 = model.LinkByName(*this->ecm, "L1");
-  EXPECT_NE(link1, kNullEntity);
-
-  Entity link2 = model.LinkByName(*this->ecm, "L2");
-  EXPECT_NE(link2, kNullEntity);
 
   // Expect the pose of L1 and relative to M to be the same
   // as the pose of F1 relative to M
   math::Pose3d link1ExpRelativePose(0, 0, 1, 0, 0, 0);
 
-  EXPECT_EQ(link1ExpRelativePose, this->GetPose(link1));
-
   // Expect the pose of L2 and relative to M to be the same
   // as the pose of F2, which is at the origin of M
   math::Pose3d link2ExpRelativePose = math::Pose3d::Zero;
+  Entity link1{kNullEntity};
+  Entity link2{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    this->SpawnModelSDF(*ecm, modelSdf);
 
-  EXPECT_EQ(link2ExpRelativePose, this->GetPose(link2));
+    auto model = this->GetModel(*ecm, "M");
+    ASSERT_TRUE(model.Valid(*ecm));
+
+    link1 = model.LinkByName(*ecm, "L1");
+    EXPECT_NE(link1, kNullEntity);
+
+    link2 = model.LinkByName(*ecm, "L2");
+    EXPECT_NE(link2, kNullEntity);
+
+    EXPECT_EQ(link1ExpRelativePose, this->GetPose(*ecm, link1));
+
+    EXPECT_EQ(link2ExpRelativePose, this->GetPose(*ecm, link2));
+  }
 
   // Step once and check
-  ASSERT_TRUE(this->Step());
+  ASSERT_TRUE(this->server->Run(true, 1, false));
 
-  EXPECT_EQ(link1ExpRelativePose, this->GetPose(link1));
-  EXPECT_EQ(link2ExpRelativePose, this->GetPose(link2));
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(link1ExpRelativePose, this->GetPose(*ecm, link1));
+    EXPECT_EQ(link2ExpRelativePose, this->GetPose(*ecm, link2));
+  }
 }
 
 TEST_F(SdfFrameSemanticsTest, ExplicitFramesWithJoints)
@@ -386,23 +396,29 @@ TEST_F(SdfFrameSemanticsTest, ExplicitFramesWithJoints)
   )sdf";
 
   ASSERT_TRUE(this->StartServer());
-  this->SpawnModelSDF(modelSdf);
 
-  auto model = this->GetModel("M");
-  ASSERT_TRUE(model.Valid(*this->ecm));
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    this->SpawnModelSDF(*ecm, modelSdf);
 
-  Entity joint1 = model.JointByName(*this->ecm, "J1");
-  EXPECT_NE(joint1, kNullEntity);
+    auto model = this->GetModel(*ecm, "M");
+    ASSERT_TRUE(model.Valid(*ecm));
 
-  this->ecm->CreateComponent(joint1, components::WorldPose());
+    Entity joint1 = model.JointByName(*ecm, "J1");
+    EXPECT_NE(joint1, kNullEntity);
+
+    ecm->CreateComponent(joint1, components::WorldPose());
+  }
+
   // Step once and check
-  ASSERT_TRUE(this->Step());
+  ASSERT_TRUE(this->server->Run(true, 1, false));
 
   // Expect the pose of J1 relative to model to be the same as F1 in world
   math::Pose3d expWorldPose(1, 0, 2, 0, 0, 0);
   // TODO(anyone) Enable the following expectation when a joint's WorldPose
   // can be computed by gz-physics.
-  // EXPECT_EQ(expWorldPose, this->GetWorldPose(joint1));
+  // EXPECT_EQ(expWorldPose, this->GetWorldPose(*ecm, joint1));
 }
 
 TEST_F(SdfFrameSemanticsTest, ExplicitFramesWithVisualAndCollision)
@@ -430,35 +446,46 @@ TEST_F(SdfFrameSemanticsTest, ExplicitFramesWithVisualAndCollision)
   )sdf";
 
   ASSERT_TRUE(this->StartServer());
-  this->SpawnModelSDF(modelSdf);
-
-  auto model = this->GetModel("M");
-  ASSERT_TRUE(model.Valid(*this->ecm));
-
-  Entity link1 = model.LinkByName(*this->ecm, "L1");
-  EXPECT_NE(link1, kNullEntity);
-
-  Entity visual = this->ecm->EntityByComponents(
-      components::ParentEntity(link1), components::Name("v1"),
-      components::Visual());
-  EXPECT_NE(visual, kNullEntity);
-
-  Entity collision = this->ecm->EntityByComponents(
-      components::ParentEntity(link1), components::Name("c1"),
-      components::Collision());
-  EXPECT_NE(collision, kNullEntity);
 
   // Expect the pose of v1 and relative to L1 (their parent link) to be the same
   // as the pose of F1 relative to L1
   math::Pose3d expPose(0, 0, 1, 0, 0, 0);
-  EXPECT_EQ(expPose, this->GetPose(visual));
-  EXPECT_EQ(expPose, this->GetPose(collision));
+  Entity visual{kNullEntity};
+  Entity collision{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    this->SpawnModelSDF(*ecm, modelSdf);
+
+    auto model = this->GetModel(*ecm, "M");
+    ASSERT_TRUE(model.Valid(*ecm));
+
+    Entity link1 = model.LinkByName(*ecm, "L1");
+    EXPECT_NE(link1, kNullEntity);
+
+    visual = ecm->EntityByComponents(
+        components::ParentEntity(link1), components::Name("v1"),
+        components::Visual());
+    EXPECT_NE(visual, kNullEntity);
+
+    collision = ecm->EntityByComponents(
+        components::ParentEntity(link1), components::Name("c1"),
+        components::Collision());
+    EXPECT_NE(collision, kNullEntity);
+
+    EXPECT_EQ(expPose, this->GetPose(*ecm, visual));
+    EXPECT_EQ(expPose, this->GetPose(*ecm, collision));
+  }
 
   // Step once and check, the pose should still be close to its initial pose
-  ASSERT_TRUE(this->Step());
+  ASSERT_TRUE(this->server->Run(true, 1, false));
 
-  EXPECT_EQ(expPose, this->GetPose(visual));
-  EXPECT_EQ(expPose, this->GetPose(collision));
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(expPose, this->GetPose(*ecm, visual));
+    EXPECT_EQ(expPose, this->GetPose(*ecm, collision));
+  }
 }
 
 TEST_F(SdfFrameSemanticsTest, NestedModelsRelativeTo)
@@ -482,31 +509,41 @@ TEST_F(SdfFrameSemanticsTest, NestedModelsRelativeTo)
   )sdf";
 
   ASSERT_TRUE(this->StartServer());
-  this->SpawnModelSDF(modelSdf);
-
-  auto model1 = this->GetModel("M1");
-  ASSERT_TRUE(model1.Valid(*this->ecm));
-
-  auto model2 = this->GetModel("M2");
-  ASSERT_TRUE(model2.Valid(*this->ecm));
-
-  Entity link1 = model1.LinkByName(*this->ecm, "L1");
-  ASSERT_NE(link1, kNullEntity);
-
-  Entity link2 = model2.LinkByName(*this->ecm, "L2");
-  ASSERT_NE(link2, kNullEntity);
 
   const gz::math::Pose3d link1ExpectedPose(1, 1, 1, 0, 0, 0);
   const gz::math::Pose3d link2ExpectedPose(0, 1, 1, 0, 0, 0);
+  Entity link1{kNullEntity};
+  Entity link2{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    this->SpawnModelSDF(*ecm, modelSdf);
 
-  EXPECT_EQ(link1ExpectedPose, this->GetPose(link1));
-  EXPECT_EQ(link2ExpectedPose, this->GetPose(link2));
+    auto model1 = this->GetModel(*ecm, "M1");
+    ASSERT_TRUE(model1.Valid(*ecm));
+
+    auto model2 = this->GetModel(*ecm, "M2");
+    ASSERT_TRUE(model2.Valid(*ecm));
+
+    link1 = model1.LinkByName(*ecm, "L1");
+    ASSERT_NE(link1, kNullEntity);
+
+    link2 = model2.LinkByName(*ecm, "L2");
+    ASSERT_NE(link2, kNullEntity);
+
+    EXPECT_EQ(link1ExpectedPose, this->GetPose(*ecm, link1));
+    EXPECT_EQ(link2ExpectedPose, this->GetPose(*ecm, link2));
+  }
 
   // Step once and check, the pose should still be close to its initial pose
-  ASSERT_TRUE(this->Step());
+  ASSERT_TRUE(this->server->Run(true, 1, false));
 
-  EXPECT_EQ(link1ExpectedPose, this->GetPose(link1));
-  EXPECT_EQ(link2ExpectedPose, this->GetPose(link2));
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(link1ExpectedPose, this->GetPose(*ecm, link1));
+    EXPECT_EQ(link2ExpectedPose, this->GetPose(*ecm, link2));
+  }
 }
 
 TEST_F(SdfFrameSemanticsTest,
@@ -524,52 +561,71 @@ TEST_F(SdfFrameSemanticsTest,
 
   ASSERT_TRUE(this->StartServer(serverConfig));
 
-  auto includeNestedModel = this->GetModel("include_nested_new_name");
-  ASSERT_TRUE(includeNestedModel.Valid(*this->ecm));
-
-  auto model00 = this->GetModel("model_00");
-  ASSERT_TRUE(model00.Valid(*this->ecm));
-
-  auto nestedModel =
-    this->GetChildModel(includeNestedModel.Entity(), "nested_models_new_name");
-  ASSERT_TRUE(nestedModel.Valid(*this->ecm));
-
-  auto nestedModel00 = this->GetChildModel(nestedModel.Entity(), "model_00");
-  ASSERT_TRUE(nestedModel00.Valid(*this->ecm));
-
-  auto nestedModel01 = this->GetChildModel(nestedModel00.Entity(), "model_01");
-  ASSERT_TRUE(nestedModel01.Valid(*this->ecm));
-
-  Entity link00 = includeNestedModel.LinkByName(*this->ecm, "link_00");
-  ASSERT_NE(link00, kNullEntity);
-
   gz::math::Pose3d link00ExpectedPose(30, 32, 34, 0, 0, 0);
-  EXPECT_EQ(link00ExpectedPose, this->GetPose(link00));
-
-  auto link01 = includeNestedModel.LinkByName(*this->ecm, "link_01");
-  ASSERT_NE(link01, kNullEntity);
-
   gz::math::Pose3d link01ExpectedPose(20, 21, 22, 0, 0, 0);
-  EXPECT_EQ(link01ExpectedPose, this->GetPose(link01));
-
-  Entity nestedModelsLink00 = nestedModel00.LinkByName(*this->ecm, "link_00");
-  ASSERT_NE(nestedModelsLink00, kNullEntity);
-
   gz::math::Pose3d nestedModelsLink00ExpectedPose(20, 21, 22, 0, 0, 0);
-  EXPECT_EQ(nestedModelsLink00ExpectedPose, this->GetPose(nestedModelsLink00));
-
-  auto nestedModelsLink01 = nestedModel01.LinkByName(*this->ecm, "link_01");
-  ASSERT_NE(nestedModelsLink01, kNullEntity);
-
   gz::math::Pose3d nestedModelsLink01ExpectedPose(20, 21, 22, 0, 0, 0);
-  EXPECT_EQ(nestedModelsLink01ExpectedPose, this->GetPose(nestedModelsLink01));
+  Entity link00{kNullEntity};
+  Entity link01{kNullEntity};
+  Entity nestedModelsLink00{kNullEntity};
+  Entity nestedModelsLink01{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto includeNestedModel = this->GetModel(*ecm, "include_nested_new_name");
+    ASSERT_TRUE(includeNestedModel.Valid(*ecm));
 
-  ASSERT_TRUE(this->Step());
+    auto model00 = this->GetModel(*ecm, "model_00");
+    ASSERT_TRUE(model00.Valid(*ecm));
 
-  EXPECT_EQ(link01ExpectedPose, this->GetPose(link01));
-  EXPECT_EQ(link00ExpectedPose, this->GetPose(link00));
-  EXPECT_EQ(nestedModelsLink00ExpectedPose, this->GetPose(nestedModelsLink00));
-  EXPECT_EQ(nestedModelsLink01ExpectedPose, this->GetPose(nestedModelsLink01));
+    auto nestedModel =
+      this->GetChildModel(*ecm, includeNestedModel.Entity(),
+          "nested_models_new_name");
+    ASSERT_TRUE(nestedModel.Valid(*ecm));
+
+    auto nestedModel00 =
+      this->GetChildModel(*ecm, nestedModel.Entity(), "model_00");
+    ASSERT_TRUE(nestedModel00.Valid(*ecm));
+
+    auto nestedModel01 =
+      this->GetChildModel(*ecm, nestedModel00.Entity(), "model_01");
+    ASSERT_TRUE(nestedModel01.Valid(*ecm));
+
+    link00 = includeNestedModel.LinkByName(*ecm, "link_00");
+    ASSERT_NE(link00, kNullEntity);
+
+    EXPECT_EQ(link00ExpectedPose, this->GetPose(*ecm, link00));
+
+    link01 = includeNestedModel.LinkByName(*ecm, "link_01");
+    ASSERT_NE(link01, kNullEntity);
+
+    EXPECT_EQ(link01ExpectedPose, this->GetPose(*ecm, link01));
+
+    nestedModelsLink00 = nestedModel00.LinkByName(*ecm, "link_00");
+    ASSERT_NE(nestedModelsLink00, kNullEntity);
+
+    EXPECT_EQ(nestedModelsLink00ExpectedPose,
+        this->GetPose(*ecm, nestedModelsLink00));
+
+    nestedModelsLink01 = nestedModel01.LinkByName(*ecm, "link_01");
+    ASSERT_NE(nestedModelsLink01, kNullEntity);
+
+    EXPECT_EQ(nestedModelsLink01ExpectedPose,
+        this->GetPose(*ecm, nestedModelsLink01));
+  }
+
+  ASSERT_TRUE(this->server->Run(true, 1, false));
+
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(link01ExpectedPose, this->GetPose(*ecm, link01));
+    EXPECT_EQ(link00ExpectedPose, this->GetPose(*ecm, link00));
+    EXPECT_EQ(nestedModelsLink00ExpectedPose,
+        this->GetPose(*ecm, nestedModelsLink00));
+    EXPECT_EQ(nestedModelsLink01ExpectedPose,
+        this->GetPose(*ecm, nestedModelsLink01));
+  }
 }
 
 TEST_F(SdfFrameSemanticsTest,
@@ -587,50 +643,69 @@ TEST_F(SdfFrameSemanticsTest,
 
   ASSERT_TRUE(this->StartServer(serverConfig));
 
-  auto includeNestedModel = this->GetModel("include_nested_new_name");
-  ASSERT_TRUE(includeNestedModel.Valid(*this->ecm));
-
-  auto model00 = this->GetModel("model_00");
-  ASSERT_TRUE(model00.Valid(*this->ecm));
-
-  auto nestedModel =
-    this->GetChildModel(includeNestedModel.Entity(), "nested_models_new_name");
-  ASSERT_TRUE(nestedModel.Valid(*this->ecm));
-
-  auto nestedModel00 = this->GetChildModel(nestedModel.Entity(), "model_00");
-  ASSERT_TRUE(nestedModel00.Valid(*this->ecm));
-
-  auto nestedModel01 = this->GetChildModel(nestedModel00.Entity(), "model_01");
-  ASSERT_TRUE(nestedModel01.Valid(*this->ecm));
-
-  Entity link00 = includeNestedModel.LinkByName(*this->ecm, "link_00");
-  ASSERT_NE(link00, kNullEntity);
-
   gz::math::Pose3d link00ExpectedPose(30, 32, 34, 0, 0, 0);
-  EXPECT_EQ(link00ExpectedPose, this->GetPose(link00));
-
-  auto link01 = includeNestedModel.LinkByName(*this->ecm, "link_01");
-  ASSERT_NE(link01, kNullEntity);
-
   gz::math::Pose3d link01ExpectedPose(20, 21, 22, 0, 0, 0);
-  EXPECT_EQ(link01ExpectedPose, this->GetPose(link01));
-
-  Entity nestedModelsLink00 = nestedModel00.LinkByName(*this->ecm, "link_00");
-  ASSERT_NE(nestedModelsLink00, kNullEntity);
-
   gz::math::Pose3d nestedModelsLink00ExpectedPose(20, 21, 22, 0, 0, 0);
-  EXPECT_EQ(nestedModelsLink00ExpectedPose, this->GetPose(nestedModelsLink00));
-
-  auto nestedModelsLink01 = nestedModel01.LinkByName(*this->ecm, "link_01");
-  ASSERT_NE(nestedModelsLink01, kNullEntity);
-
   gz::math::Pose3d nestedModelsLink01ExpectedPose(20, 21, 22, 0, 0, 0);
-  EXPECT_EQ(nestedModelsLink01ExpectedPose, this->GetPose(nestedModelsLink01));
+  Entity link00{kNullEntity};
+  Entity link01{kNullEntity};
+  Entity nestedModelsLink00{kNullEntity};
+  Entity nestedModelsLink01{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto includeNestedModel = this->GetModel(*ecm, "include_nested_new_name");
+    ASSERT_TRUE(includeNestedModel.Valid(*ecm));
 
-  ASSERT_TRUE(this->Step());
+    auto model00 = this->GetModel(*ecm, "model_00");
+    ASSERT_TRUE(model00.Valid(*ecm));
 
-  EXPECT_EQ(link01ExpectedPose, this->GetPose(link01));
-  EXPECT_EQ(link00ExpectedPose, this->GetPose(link00));
-  EXPECT_EQ(nestedModelsLink00ExpectedPose, this->GetPose(nestedModelsLink00));
-  EXPECT_EQ(nestedModelsLink01ExpectedPose, this->GetPose(nestedModelsLink01));
+    auto nestedModel =
+      this->GetChildModel(*ecm, includeNestedModel.Entity(),
+          "nested_models_new_name");
+    ASSERT_TRUE(nestedModel.Valid(*ecm));
+
+    auto nestedModel00 =
+      this->GetChildModel(*ecm, nestedModel.Entity(), "model_00");
+    ASSERT_TRUE(nestedModel00.Valid(*ecm));
+
+    auto nestedModel01 =
+      this->GetChildModel(*ecm, nestedModel00.Entity(), "model_01");
+    ASSERT_TRUE(nestedModel01.Valid(*ecm));
+
+    link00 = includeNestedModel.LinkByName(*ecm, "link_00");
+    ASSERT_NE(link00, kNullEntity);
+
+    EXPECT_EQ(link00ExpectedPose, this->GetPose(*ecm, link00));
+
+    link01 = includeNestedModel.LinkByName(*ecm, "link_01");
+    ASSERT_NE(link01, kNullEntity);
+
+    EXPECT_EQ(link01ExpectedPose, this->GetPose(*ecm, link01));
+
+    nestedModelsLink00 = nestedModel00.LinkByName(*ecm, "link_00");
+    ASSERT_NE(nestedModelsLink00, kNullEntity);
+
+    EXPECT_EQ(nestedModelsLink00ExpectedPose,
+        this->GetPose(*ecm, nestedModelsLink00));
+
+    nestedModelsLink01 = nestedModel01.LinkByName(*ecm, "link_01");
+    ASSERT_NE(nestedModelsLink01, kNullEntity);
+
+    EXPECT_EQ(nestedModelsLink01ExpectedPose,
+        this->GetPose(*ecm, nestedModelsLink01));
+  }
+
+  ASSERT_TRUE(this->server->Run(true, 1, false));
+
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(link01ExpectedPose, this->GetPose(*ecm, link01));
+    EXPECT_EQ(link00ExpectedPose, this->GetPose(*ecm, link00));
+    EXPECT_EQ(nestedModelsLink00ExpectedPose,
+        this->GetPose(*ecm, nestedModelsLink00));
+    EXPECT_EQ(nestedModelsLink01ExpectedPose,
+        this->GetPose(*ecm, nestedModelsLink01));
+  }
 }
