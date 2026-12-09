@@ -17,7 +17,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -43,6 +45,7 @@
 #include "test_config.hh"
 
 #include "../helpers/Relay.hh"
+#include "../helpers/Subscription.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 #define tol 10e-4
@@ -721,6 +724,9 @@ struct OdomSample
 
   /// \brief Linear velocity along x in m/s.
   double vx;
+
+  /// \brief Angular velocity about z in rad/s.
+  double wz;
 };
 
 /// \brief Records odometry velocity samples from the vehicle.
@@ -729,36 +735,31 @@ struct OdomRecorder
   /// \brief Constructor.
   OdomRecorder()
   {
-    this->node.Subscribe("/model/vehicle/odometry",
-        &OdomRecorder::OnOdom, this);
+    this->odom.Subscribe(this->node, "/model/vehicle/odometry");
   }
 
-  /// \brief Odometry subscription callback.
-  /// \param[in] _msg Incoming odometry message.
-  void OnOdom(const msgs::Odometry &_msg)
-  {
-    std::lock_guard<std::mutex> lock(this->mutex);
-    this->samples.push_back({
-        _msg.header().stamp().sec() + _msg.header().stamp().nsec() * 1e-9,
-        _msg.twist().linear().x()});
-  }
-
-  /// \brief Snapshot recorded samples.
+  /// \brief Drain new messages and return all samples so far.
   /// \return Copy of recorded odometry samples.
-  std::vector<OdomSample> Samples() const
+  std::vector<OdomSample> Samples()
   {
-    std::lock_guard<std::mutex> lock(this->mutex);
+    for (const auto &m : this->odom.ReadMessages())
+    {
+      this->samples.push_back({
+          m.header().stamp().sec() + m.header().stamp().nsec() * 1e-9,
+          m.twist().linear().x(),
+          m.twist().angular().z()});
+    }
     return this->samples;
   }
 
-  /// \brief Transport node.
+  /// \brief Samples drained so far (only touched by the test thread).
+  std::vector<OdomSample> samples;
+
+  /// \brief Transport node, declared before odom so it outlives odom.
   transport::Node node;
 
-  /// \brief Mutex protecting samples.
-  mutable std::mutex mutex;
-
-  /// \brief Recorded samples.
-  std::vector<OdomSample> samples;
+  /// \brief Message buffer, destroyed before node.
+  Subscription<msgs::Odometry> odom;
 };
 
 /// \brief Load diff_drive.sdf and insert an element into DiffDrive plugin.
@@ -787,8 +788,10 @@ std::string worldWithElement(const std::string &_elem)
 /// \brief Wait for connection, publish twist command, and allow delivery.
 /// \param[in] _pub Command velocity publisher.
 /// \param[in] _x Target linear x velocity in m/s.
+/// \param[in] _wz Target angular z velocity in rad/s.
 /// \return True if publisher had an active subscriber connection.
-bool sendCmd(transport::Node::Publisher &_pub, double _x)
+bool sendCmd(transport::Node::Publisher &_pub, double _x,
+    double _wz = 0.0)
 {
   for (int i = 0; i < 100 && !_pub.HasConnections(); ++i)
   {
@@ -800,6 +803,7 @@ bool sendCmd(transport::Node::Publisher &_pub, double _x)
   }
   msgs::Twist msg;
   msg.mutable_linear()->set_x(_x);
+  msg.mutable_angular()->set_z(_wz);
   _pub.Publish(msg);
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   return true;
@@ -846,7 +850,7 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
   auto pub = node.Advertise<msgs::Twist>("/model/vehicle/cmd_vel");
 
   advance(server, 100);
-  ASSERT_TRUE(sendCmd(pub, 0.5));
+  ASSERT_TRUE(sendCmd(pub, 0.5, 0.2));
   advance(server, 3000);
 
   const std::vector<OdomSample> samples = rec.Samples();
@@ -876,6 +880,21 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
       EXPECT_NEAR(0.0, s.vx, 0.02) << "t=" << s.t;
     }
   }
+
+  double maxWz = 0;
+  for (const auto &s : samples)
+  {
+    if (s.t < 1.0)
+    {
+      maxWz = std::max(maxWz, std::abs(s.wz));
+    }
+    if (s.t > 2.0)
+    {
+      EXPECT_NEAR(0.0, s.wz, 0.02) << "t=" << s.t;
+    }
+  }
+  // The angular command must really have been applied before the timeout.
+  EXPECT_GT(maxWz, 0.1);
 
   ASSERT_TRUE(sendCmd(pub, 0.5));
   advance(server, 700);
