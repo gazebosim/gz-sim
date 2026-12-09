@@ -80,10 +80,10 @@ bool validMultipleCollisionContacts(const msgs::Contacts &_contacts)
 }
 
 /////////////////////////////////////////////////
-bool contactsFromEcm(const EntityComponentManager &_ecm,
-    msgs::Contacts &_contacts)
+std::optional<msgs::Contacts> contactsFromEcm(
+    const EntityComponentManager &_ecm)
 {
-  _contacts.Clear();
+  msgs::Contacts contacts;
 
   for (const auto &collisionName :
        {"collision_sphere1", "collision_sphere2"})
@@ -91,18 +91,18 @@ bool contactsFromEcm(const EntityComponentManager &_ecm,
     const auto collision = _ecm.EntityByComponents(
         components::Collision(), components::Name(collisionName));
     if (kNullEntity == collision)
-      return false;
+      return std::nullopt;
 
     const auto contactData =
         _ecm.Component<components::ContactSensorData>(collision);
     if (nullptr == contactData)
-      return false;
+      return std::nullopt;
 
     for (const auto &contact : contactData->Data().contact())
-      *_contacts.add_contact() = contact;
+      *contacts.add_contact() = contact;
   }
 
-  return true;
+  return contacts;
 }
 
 /////////////////////////////////////////////////
@@ -362,10 +362,10 @@ TEST_F(ContactSystemTest,
           auto ecm = server.EcmScope();
           if (!ecm.Valid())
             return false;
-          msgs::Contacts contacts;
-          if (!contactsFromEcm(*ecm, contacts))
+          auto contacts = contactsFromEcm(*ecm);
+          if (!contacts)
             return false;
-          return validMultipleCollisionContacts(contacts);
+          return validMultipleCollisionContacts(*contacts);
         });
       };
 
