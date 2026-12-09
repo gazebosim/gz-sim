@@ -3703,3 +3703,79 @@ TEST_F(PhysicsSystemFixture,
   double zFinal = modelPose.Pos().Z();
   EXPECT_LT(zFinal, 0.0);
 }
+
+/////////////////////////////////////////////////
+// Verify that a model removed by an Update system running after Physics::Update
+// is also removed from the physics backend (no ghost collider remains).
+TEST_F(PhysicsSystemFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemoveModelInLateUpdate))
+{
+  const std::string sdfStr = R"(
+<?xml version="1.0" ?>
+<sdf version="1.8">
+  <world name="default">
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <model name="ground">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box><size>10 10 0.2</size></box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+    <model name="sphere">
+      <pose>0 0 1.0 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <sphere><radius>0.5</radius></sphere>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+  </world>
+</sdf>)";
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(sdfStr);
+  Server server(serverConfig);
+
+  class LateRemoverSystem
+      : public System,
+        public ISystemConfigurePriority,
+        public ISystemUpdate
+  {
+    public: System::PriorityType ConfigurePriority() final
+    {
+      return System::kDefaultPriority + 1;
+    }
+
+    public: void Update(const UpdateInfo &_info,
+                        EntityComponentManager &_ecm) final
+    {
+      if (_info.iterations == 10)
+      {
+        auto ground = _ecm.EntityByComponents(components::Name("ground"));
+        if (ground != kNullEntity)
+          _ecm.RequestRemoveEntity(ground);
+      }
+    }
+  };
+
+  auto remover = std::make_shared<LateRemoverSystem>();
+  server.AddSystem(remover);
+
+  server.Run(true, 1000, false);
+
+  EXPECT_FALSE(server.HasEntity("ground"));
+  auto ecm = server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto sphere = ecm->EntityByComponents(components::Name("sphere"));
+  ASSERT_NE(kNullEntity, sphere);
+  auto pose = ecm->Component<components::Pose>(sphere);
+  ASSERT_NE(nullptr, pose);
+  EXPECT_LT(pose->Data().Pos().Z(), 0.0);
+}
