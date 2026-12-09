@@ -18,6 +18,8 @@
 #ifndef GZ_SIM_GUISYSTEMPLUGIN_HH_
 #define GZ_SIM_GUISYSTEMPLUGIN_HH_
 
+#include <QString>
+
 #include <gz/sim/gui/GuiSystem.hh>
 
 /// \brief Example of a GUI plugin that has access to entities and components.

@@ -262,6 +262,11 @@ release will remove the deprecated code.
     Both configurations resolve to `/model/robot1/link/base_link/cmd_vel`.
 
 * **Breaking Changes**
+  * `gz/sim/gui/GuiSystem.hh` now includes `<QObject>` instead of the
+    `<QtCore>` umbrella header, and gz-gui 11 public headers no longer
+    include `gz/gui/qt.h`. GUI plugins that relied on these headers to pull
+    in Qt indirectly must include the Qt headers they use, such as
+    `#include <QQuickItem>` or `#include <QQmlContext>`.
   * Plugins for entities spawned into the world should now be able to
     correctly find the world entity as its root entity during
     `System::Configure`. This is a behavior change as it impacts functions

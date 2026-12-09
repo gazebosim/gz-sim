@@ -20,6 +20,7 @@
 #include <string>
 
 #include <QQmlProperty>
+#include <QQuickItem>
 
 #include "../../GuiRunner.hh"
 #include "GzSceneManager.hh"

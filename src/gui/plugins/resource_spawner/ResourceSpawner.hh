@@ -28,6 +28,11 @@
 
 #include <gz/gui/Plugin.hh>
 
+#include <QByteArray>
+#include <QHash>
+#include <QStandardItemModel>
+#include <QString>
+
 namespace gz
 {
 namespace sim

@@ -20,6 +20,8 @@
 #include <gz/sim/components/Imu.hh>
 #include <gz/sim/EntityComponentManager.hh>
 
+#include <QQmlContext>
+
 #include "ComponentInspectorEditor.hh"
 #include "Imu.hh"
 #include "Types.hh"

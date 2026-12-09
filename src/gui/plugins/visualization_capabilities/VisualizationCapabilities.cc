@@ -32,6 +32,7 @@
 #include <utility>
 #include <vector>
 #include <QQmlProperty>
+#include <QQuickItem>
 
 #include <gz/common/Console.hh>
 #include <gz/common/geospatial/HeightmapData.hh>
