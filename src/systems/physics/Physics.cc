@@ -647,6 +647,11 @@ class gz::sim::systems::PhysicsPrivate
     auto mapIt = _map.begin();
     for (int i = 0; i < _msg.contact_size(); ++i, ++mapIt)
     {
+      if (_msg.contact(i).collision2().id() != mapIt->first)
+      {
+        return false;
+      }
+
       const auto &contactData = mapIt->second;
       if (_msg.contact(i).position_size() !=
           static_cast<int>(contactData.size()))
@@ -695,6 +700,13 @@ class gz::sim::systems::PhysicsPrivate
           if (!math::equal(body2force1.x(), body2force2.x(), 1e-6) ||
               !math::equal(body2force1.y(), body2force2.y(), 1e-6) ||
               !math::equal(body2force1.z(), body2force2.z(), 1e-6))
+          {
+            return false;
+          }
+
+          // Compare penetration depth
+          if (!math::equal(_msg.contact(i).depth(j), contact.extra->depth,
+                           1e-9))
           {
             return false;
           }
@@ -996,6 +1008,18 @@ class gz::sim::systems::PhysicsPrivate
   /// kinematic links are detected, from the `<kinematic><contacts><enabled>`
   /// parameter.
   public: bool kinematicContacts = true;
+
+  /// \brief Names written into contact messages, by collision entity, so
+  /// they aren't rebuilt from the entity tree on every step. Entries are
+  /// removed with their collision and cleared on reset.
+  public: std::unordered_map<Entity, std::string> contactCollisionNames;
+
+  /// \brief Name of a collision entity as written into contact messages.
+  /// \param[in] _collision Collision entity.
+  /// \param[in] _ecm Entity component manager.
+  /// \return The collision's scoped name without its top-level scope.
+  public: const std::string &ContactCollisionName(const Entity _collision,
+      const EntityComponentManager &_ecm);
 
   /// \brief Cached physics output, to reduce allocations / deallocations
   std::optional<physics::ForwardStep::Output> stepOutput{std::in_place};
@@ -2468,6 +2492,15 @@ void PhysicsPrivate::RemovePhysicsEntities(const EntityComponentManager &_ecm)
         return true;
       });
 
+  // Forget the contact names of removed collisions, so a reused entity id
+  // doesn't get a stale name.
+  _ecm.EachRemoved<components::Collision>(
+      [&](const Entity &_entity, const components::Collision *) -> bool
+      {
+        this->contactCollisionNames.erase(_entity);
+        return true;
+      });
+
   // Assume the world will not be erased
   // Only removing models is supported by gz-physics right now so we only
   // remove links, joints and collisions if they are children of the removed
@@ -3720,6 +3753,7 @@ void PhysicsPrivate::ResetPhysics(EntityComponentManager &_ecm)
   this->gravityEnabledCmdsToRemove.clear();
   this->kinematicCmdsToRemove.clear();
   this->collisionEnabledCmdsToRemove.clear();
+  this->contactCollisionNames.clear();
 
   this->RemovePhysicsEntities(_ecm);
   this->CreatePhysicsEntities(_ecm, false);
@@ -4836,6 +4870,19 @@ void PhysicsPrivate::UpdateSim(EntityComponentManager &_ecm,
 // TODO (azeey) Reduce size of function and remove the NOLINT above
 
 //////////////////////////////////////////////////
+const std::string &PhysicsPrivate::ContactCollisionName(
+    const Entity _collision, const EntityComponentManager &_ecm)
+{
+  auto it = this->contactCollisionNames.find(_collision);
+  if (it == this->contactCollisionNames.end())
+  {
+    it = this->contactCollisionNames.emplace(_collision,
+        removeParentScope(scopedName(_collision, _ecm, "::", 0), "::")).first;
+  }
+  return it->second;
+}
+
+//////////////////////////////////////////////////
 void PhysicsPrivate::UpdateCollisions(EntityComponentManager &_ecm)
 {
   GZ_PROFILE("PhysicsPrivate::UpdateCollisions");
@@ -4967,9 +5014,9 @@ void PhysicsPrivate::UpdateCollisions(EntityComponentManager &_ecm)
           if (this->contactsEntityNames)
           {
             contactMsg->mutable_collision1()->set_name(
-              removeParentScope(scopedName(_collEntity1, _ecm, "::", 0), "::"));
+              this->ContactCollisionName(_collEntity1, _ecm));
             contactMsg->mutable_collision2()->set_name(
-              removeParentScope(scopedName(collEntity2, _ecm, "::", 0), "::"));
+              this->ContactCollisionName(collEntity2, _ecm));
           }
           for (const auto &contact : contactData)
           {
