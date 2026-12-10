@@ -39,7 +39,6 @@
 #include "gz/sim/components/Visual.hh"
 #include "gz/sim/components/World.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 using namespace gz;
@@ -51,59 +50,43 @@ class MaterialTest : public InternalFixture<::testing::Test>
     const gz::sim::ServerConfig &_serverConfig =
       gz::sim::ServerConfig())
   {
-    this->relay = std::make_unique<test::Relay>();
     this->server = std::make_unique<Server>(_serverConfig);
     using namespace std::chrono_literals;
     this->server->SetUpdatePeriod(0ns);
 
     EXPECT_FALSE(this->server->Running());
     EXPECT_FALSE(*this->server->Running(0));
-    // A pointer to the ecm. This will be valid once we run the mock system
-    relay->OnPreUpdate(
-        [this](const UpdateInfo &, EntityComponentManager &_ecm)
-        {
-          this->ecm = &_ecm;
-        });
 
-    this->server->AddSystem(this->relay->systemPtr);
     this->server->Run(true, 1, false);
-    if (nullptr == this->ecm)
-    {
-      return ::testing::AssertionFailure()
-        << "Failed to create EntityComponentManager";
-    }
-
-    this->creator =
-        std::make_unique<SdfEntityCreator>(*this->ecm, this->dummyEventMgr);
     return ::testing::AssertionSuccess();
   }
 
   public: void SpawnModelSDF(const std::string &_sdfString)
   {
     ASSERT_NE(this->server, nullptr);
-    ASSERT_NE(this->creator, nullptr);
 
     sdf::Root root;
     sdf::Errors errors = root.LoadSdfString(_sdfString);
     EXPECT_TRUE(errors.empty());
     ASSERT_NE(nullptr, root.Model());
 
-    Entity modelEntity = this->creator->CreateEntities(root.Model());
-    Entity worldEntity = this->ecm->EntityByComponents(components::World());
-    this->creator->SetParent(modelEntity, worldEntity);
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    SdfEntityCreator creator(*ecm, this->dummyEventMgr);
+    Entity modelEntity = creator.CreateEntities(root.Model());
+    Entity worldEntity = ecm->EntityByComponents(components::World());
+    creator.SetParent(modelEntity, worldEntity);
   }
 
-  public: Model GetModel(const std::string &_name)
+  public: Model GetModel(const EntityComponentManager &_ecm,
+                         const std::string &_name)
   {
-    return Model(this->ecm->EntityByComponents(
+    return Model(_ecm.EntityByComponents(
         components::Model(), components::Name(_name)));
   }
 
-  public: std::unique_ptr<test::Relay> relay;
   public: std::unique_ptr<Server> server;
-  public: EntityComponentManager *ecm {nullptr};
   public: EventManager dummyEventMgr;
-  public: std::unique_ptr<SdfEntityCreator> creator;
 };
 
 // Check for blue color parsed
@@ -136,15 +119,17 @@ TEST_F(MaterialTest, SolidColor)
   ASSERT_TRUE(this->StartServer());
   this->SpawnModelSDF(modelSdf);
 
-  auto model = this->GetModel("material_shapes");
-  ASSERT_TRUE(model.Valid(*this->ecm));
+  auto ecm = this->server->EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto model = this->GetModel(*ecm, "material_shapes");
+  ASSERT_TRUE(model.Valid(*ecm));
 
   auto boxVisualEntity =
-   this->ecm->EntityByComponents(components::Name("box_visual"));
+   ecm->EntityByComponents(components::Name("box_visual"));
   ASSERT_NE(kNullEntity, boxVisualEntity);
 
   auto boxVisualComp =
-   this->ecm->Component<components::Material>(boxVisualEntity);
+   ecm->Component<components::Material>(boxVisualEntity);
   EXPECT_EQ(math::Color(0.0f, 0.0f, 1.0f, 1.0f),
             boxVisualComp->Data().Ambient());
   EXPECT_EQ(math::Color(0.0f, 0.0f, 1.0f, 1.0f),
@@ -183,16 +168,18 @@ TEST_F(MaterialTest, OtherColor)
   ASSERT_TRUE(this->StartServer());
   this->SpawnModelSDF(modelSdf);
 
-  auto model = this->GetModel("material_shapes");
-  ASSERT_TRUE(model.Valid(*this->ecm));
+  auto ecm = this->server->EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto model = this->GetModel(*ecm, "material_shapes");
+  ASSERT_TRUE(model.Valid(*ecm));
 
   auto boxVisualEntity =
-    this->ecm->EntityByComponents(components::Name("box_visual"));
+    ecm->EntityByComponents(components::Name("box_visual"));
   ASSERT_NE(kNullEntity, boxVisualEntity);
 
   // Default to black color
   auto boxVisualComp =
-    this->ecm->Component<components::Material>(boxVisualEntity);
+    ecm->Component<components::Material>(boxVisualEntity);
   EXPECT_EQ(math::Color(0.0f, 0.0f, 0.0f, 1.0f),
             boxVisualComp->Data().Ambient());
   EXPECT_EQ(math::Color(0.0f, 0.0f, 0.0f, 1.0f),
@@ -231,16 +218,18 @@ TEST_F(MaterialTest, CustomScript)
   ASSERT_TRUE(this->StartServer());
   this->SpawnModelSDF(modelSdf);
 
-  auto model = this->GetModel("material_shapes");
-  ASSERT_TRUE(model.Valid(*this->ecm));
+  auto ecm = this->server->EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto model = this->GetModel(*ecm, "material_shapes");
+  ASSERT_TRUE(model.Valid(*ecm));
 
   auto boxVisualEntity =
-    this->ecm->EntityByComponents(components::Name("box_visual"));
+    ecm->EntityByComponents(components::Name("box_visual"));
   ASSERT_NE(kNullEntity, boxVisualEntity);
 
   // Default to black color
   auto boxVisualComp =
-    this->ecm->Component<components::Material>(boxVisualEntity);
+    ecm->Component<components::Material>(boxVisualEntity);
   EXPECT_EQ(math::Color(0.0f, 0.0f, 0.0f, 1.0f),
             boxVisualComp->Data().Ambient());
   EXPECT_EQ(math::Color(0.0f, 0.0f, 0.0f, 1.0f),
@@ -279,16 +268,18 @@ TEST_F(MaterialTest, InvalidColor)
   ASSERT_TRUE(this->StartServer());
   this->SpawnModelSDF(modelSdf);
 
-  auto model = this->GetModel("material_shapes");
-  ASSERT_TRUE(model.Valid(*this->ecm));
+  auto ecm = this->server->EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto model = this->GetModel(*ecm, "material_shapes");
+  ASSERT_TRUE(model.Valid(*ecm));
 
   auto boxVisualEntity =
-    this->ecm->EntityByComponents(components::Name("box_visual"));
+    ecm->EntityByComponents(components::Name("box_visual"));
   ASSERT_NE(kNullEntity, boxVisualEntity);
 
   // Default to black color
   auto boxVisualComp =
-    this->ecm->Component<components::Material>(boxVisualEntity);
+    ecm->Component<components::Material>(boxVisualEntity);
   EXPECT_EQ(math::Color(0.0f, 0.0f, 0.0f, 1.0f),
             boxVisualComp->Data().Ambient());
   EXPECT_EQ(math::Color(0.0f, 0.0f, 0.0f, 1.0f),
@@ -306,16 +297,18 @@ TEST_F(MaterialTest, WorldWithClassicMaterial)
   std::cout << "Loading: " << serverConfig.SdfFile() << std::endl;
   this->StartServer(serverConfig);
 
-  auto model = this->GetModel("box");
-  ASSERT_TRUE(model.Valid(*this->ecm));
+  auto ecm = this->server->EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto model = this->GetModel(*ecm, "box");
+  ASSERT_TRUE(model.Valid(*ecm));
 
   auto boxVisualEntity =
-    this->ecm->EntityByComponents(components::Name("box_visual"));
+    ecm->EntityByComponents(components::Name("box_visual"));
   ASSERT_NE(kNullEntity, boxVisualEntity);
 
   // Blue color
   auto boxVisualComp =
-    this->ecm->Component<components::Material>(boxVisualEntity);
+    ecm->Component<components::Material>(boxVisualEntity);
   EXPECT_EQ(math::Color(0.0f, 0.0f, 1.0f, 1.0f),
             boxVisualComp->Data().Ambient());
   EXPECT_EQ(math::Color(0.0f, 0.0f, 1.0f, 1.0f),
