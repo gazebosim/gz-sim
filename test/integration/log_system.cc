@@ -862,33 +862,26 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
   Server server(config);
   server.Run(true, 10, false);
 
-  auto readSpherePose = [&server](math::Pose3d &_pose)
+  auto readSpherePose = [&server]() -> std::optional<math::Pose3d>
   {
     auto ecm = server.EcmScope();
-    ASSERT_TRUE(ecm.Valid());
-    bool sphereFound{false};
-    ecm->Each<components::Pose, components::Name>(
-        [&](const Entity &,
-            const components::Pose *_poseComp,
-            const components::Name *_name) -> bool
-        {
-          if (_name->Data() == "sphere")
-          {
-            sphereFound = true;
-            _pose = _poseComp->Data();
-            return false;
-          }
-          return true;
-        });
-    EXPECT_TRUE(sphereFound);
+    if (!ecm.Valid())
+      return std::nullopt;
+    auto sphere = ecm->EntityByComponents(components::Name("sphere"));
+    if (kNullEntity == sphere)
+      return std::nullopt;
+    auto poseComp = ecm->Component<components::Pose>(sphere);
+    if (nullptr == poseComp)
+      return std::nullopt;
+    return poseComp->Data();
   };
 
-  math::Pose3d spherePose;
-  readSpherePose(spherePose);
+  auto spherePose = readSpherePose();
+  ASSERT_TRUE(spherePose.has_value());
 
   math::Pose3d initialSpherePose(0, 1.5, 0.5, 0, 0, 0);
-  EXPECT_EQ(initialSpherePose, spherePose);
-  auto latestSpherePose = spherePose;
+  EXPECT_EQ(initialSpherePose, *spherePose);
+  auto latestSpherePose = *spherePose;
 
   transport::Node node;
 
@@ -913,12 +906,13 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
     // update cycle
     server.Run(true, 2, false);
 
-    readSpherePose(spherePose);
+    spherePose = readSpherePose();
+    ASSERT_TRUE(spherePose.has_value());
 
-    EXPECT_GT(latestSpherePose.Pos().Z(), spherePose.Pos().Z())
+    EXPECT_GT(latestSpherePose.Pos().Z(), spherePose->Pos().Z())
         << "Seconds: [" << i << "]";
 
-    latestSpherePose = spherePose;
+    latestSpherePose = *spherePose;
   }
 
   // Rewind to zero
@@ -931,9 +925,10 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
 
   server.Run(true, 3, false);
 
-  readSpherePose(spherePose);
+  spherePose = readSpherePose();
+  ASSERT_TRUE(spherePose.has_value());
 
-  EXPECT_EQ(initialSpherePose, spherePose);
+  EXPECT_EQ(initialSpherePose, *spherePose);
 
   latestSpherePose = math::Pose3d(0, 0, -100, 0, 0, 0);
 
@@ -950,12 +945,13 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
 
     server.Run(true, 2, false);
 
-    readSpherePose(spherePose);
+    spherePose = readSpherePose();
+    ASSERT_TRUE(spherePose.has_value());
 
-    EXPECT_LT(latestSpherePose.Pos().Z(), spherePose.Pos().Z())
+    EXPECT_LT(latestSpherePose.Pos().Z(), spherePose->Pos().Z())
         << "Seconds: [" << i << "]";
 
-    latestSpherePose = spherePose;
+    latestSpherePose = *spherePose;
   }
 }
 
