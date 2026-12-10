@@ -743,7 +743,6 @@ void Buoyancy::PostUpdate(
       {
         this->dataPtr->centerOfVolumes.erase(_entity);
         this->dataPtr->volumes.erase(_entity);
-        this->dataPtr->buoyancyForces.erase(_entity);
         return true;
       });
 }
