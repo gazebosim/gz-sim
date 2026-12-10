@@ -5441,6 +5441,7 @@ GZ_ADD_PLUGIN(Physics,
                     System,
                     Physics::ISystemConfigure,
                     Physics::ISystemReset,
-                    Physics::ISystemUpdate)
+                    Physics::ISystemUpdate,
+                    Physics::ISystemPostUpdate)
 
 GZ_ADD_PLUGIN_ALIAS(Physics, "gz::sim::systems::Physics")
