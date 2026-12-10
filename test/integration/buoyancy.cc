@@ -31,7 +31,6 @@
 
 #include "gz/sim/Util.hh"
 #include "gz/sim/Server.hh"
-#include "gz/sim/SystemLoader.hh"
 #include "gz/sim/TestFixture.hh"
 #include "gz/sim/components/CenterOfVolume.hh"
 #include "gz/sim/components/Link.hh"
