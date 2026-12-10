@@ -85,7 +85,7 @@ std::string defaultGuiConfigFile(bool _isPlayback,
       {
         ignerr << "Failed to create the default config folder ["
           << defaultConfigFolder << "]\n";
-        return nullptr;
+        return "";
       }
     }
 
@@ -96,7 +96,7 @@ std::string defaultGuiConfigFile(bool _isPlayback,
       ignerr << "Failed to copy installed config [" << installedConfig
              << "] to default config [" << defaultConfig << "]."
              << std::endl;
-      return nullptr;
+      return "";
     }
     else
     {
