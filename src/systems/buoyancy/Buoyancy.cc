@@ -737,6 +737,15 @@ void Buoyancy::PostUpdate(
                 const EntityComponentManager &_ecm)
 {
   this->dataPtr->CheckForNewEntities(_ecm);
+
+  _ecm.EachRemoved<components::Link>(
+      [&](const Entity &_entity, const components::Link *) -> bool
+      {
+        this->dataPtr->centerOfVolumes.erase(_entity);
+        this->dataPtr->volumes.erase(_entity);
+        this->dataPtr->buoyancyForces.erase(_entity);
+        return true;
+      });
 }
 
 //////////////////////////////////////////////////
