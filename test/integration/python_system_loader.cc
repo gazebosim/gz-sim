@@ -20,11 +20,12 @@
 #include <gz/msgs/world_control.pb.h>
 
 #include <chrono>
+#include <string>
+
 #include <gz/common/Filesystem.hh>
+#include <gz/math/Pose3.hh>
 #include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
-#include <optional>
-#include <string>
 
 #include "gz/sim/Server.hh"
 #include "gz/sim/ServerConfig.hh"
@@ -32,13 +33,32 @@
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Name.hh"
 #include "helpers/EnvTestFixture.hh"
-#include "plugins/MockSystem.hh"
 
 using namespace gz;
 namespace components = gz::sim::components;
 
 class PythonSystemLoaderTest : public InternalFixture<::testing::Test>
 {
+  /// \brief Get the world pose of a model from the server's ECM.
+  /// \param[in] _server Server instance.
+  /// \param[in] _modelName Name of the model.
+  /// \return World pose of the model.
+  protected: math::Pose3d ModelWorldPose(
+      sim::Server &_server, const std::string &_modelName)
+  {
+    auto ecm = _server.EcmScope();
+    EXPECT_TRUE(ecm.Valid());
+    if (!ecm.Valid())
+      return math::Pose3d::Zero;
+
+    auto model = ecm->EntityByComponents(
+        components::Model(), components::Name(_modelName));
+    EXPECT_NE(sim::kNullEntity, model);
+    if (model == sim::kNullEntity)
+      return math::Pose3d::Zero;
+
+    return sim::worldPose(model, *ecm);
+  }
 };
 
 /////////////////////////////////////////////////
@@ -75,44 +95,13 @@ TEST_F(PythonSystemLoaderTest,
   using namespace std::chrono_literals;
   server.SetUpdatePeriod(1ns);
 
-  std::optional<math::Pose3d> postUpdateModelPose;
-  // Create a system that adds a recreate component to models
-  auto testSystem = std::make_shared<sim::MockSystem>();
-  testSystem->postUpdateCallback =
-      [&](const sim::UpdateInfo &, const sim::EntityComponentManager &_ecm)
-  {
-    auto testModel = _ecm.EntityByComponents(components::Model(),
-        components::Name("box"));
-    if (testModel != sim::kNullEntity)
-    {
-      postUpdateModelPose = sim::worldPose(testModel, _ecm);
-    }
-    return false;
-  };
-  server.AddSystem(testSystem);
   server.Run(true, 1, false);
-  ASSERT_TRUE(postUpdateModelPose.has_value());
-  EXPECT_EQ(math::Pose3d(0, 0, 10, 0, 0, 0), *postUpdateModelPose);
+  EXPECT_EQ(math::Pose3d(0, 0, 10, 0, 0, 0),
+      this->ModelWorldPose(server, "box"));
 
   server.RunOnce(true);
-  std::optional<math::Pose3d> afterResetModelPose;
-  // Since the order of reset callbacks may not be reliable, we'll use the
-  // following PreUpdate call to record the model pose after reset. The test
-  // system does not set the world pose after reset.
-  testSystem->preUpdateCallback = (
-      [&](const sim::UpdateInfo &, const sim::EntityComponentManager &_ecm)
-      {
-        auto testModel = _ecm.EntityByComponents(components::Model(),
-                                                 components::Name("box"));
-        if (testModel != sim::kNullEntity)
-        {
-          afterResetModelPose = sim::worldPose(testModel, _ecm);
-        }
-        return false;
-      });
 
   worldReset();
   server.Run(true, 400, false);
-  ASSERT_TRUE(afterResetModelPose.has_value());
-  EXPECT_NEAR(10.0, afterResetModelPose->X(), 1e-3);
+  EXPECT_NEAR(10.0, this->ModelWorldPose(server, "box").X(), 1e-3);
 }
