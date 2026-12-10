@@ -17,12 +17,17 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <string>
+#include <thread>
 
 #include <gz/common/Util.hh>
 #include <gz/math/Color.hh>
 #include <gz/msgs/Utility.hh>
+#include <gz/msgs/particle_emitter.pb.h>
+#include <gz/msgs/particle_emitter_v.pb.h>
+#include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
 #include "gz/sim/Entity.hh"
@@ -52,6 +57,29 @@ class ParticleEmitterTest : public InternalFixture<::testing::Test>
     EXPECT_FALSE(*this->server->Running(0));
     using namespace std::chrono_literals;
     this->server->SetUpdatePeriod(1ns);
+  }
+
+  public: bool RequestEmitters(
+      transport::Node &_node,
+      const std::string &_serviceName,
+      msgs::ParticleEmitter_V &_res) const
+  {
+    bool result{false};
+    constexpr unsigned int kTimeoutMs{5000};
+    return _node.Request(_serviceName, kTimeoutMs, _res, result) && result;
+  }
+
+  public: bool WaitConnections(
+      const transport::Node::Publisher &_pub,
+      bool _expected) const
+  {
+    for (int i = 0; i < 30; ++i)
+    {
+      if (_pub.HasConnections() == _expected)
+        return true;
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return _pub.HasConnections() == _expected;
   }
 
   public: ServerConfig serverConfig;
@@ -162,4 +190,227 @@ TEST_F(ParticleEmitterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SDFLoad))
     EXPECT_DOUBLE_EQ(0.0, emitter->Data().scale_rate().data());
     EXPECT_EQ("", emitter->Data().color_range_image().data());
   }
+}
+
+/////////////////////////////////////////////////
+// See https://github.com/gazebosim/gz-sim/issues/3977
+TEST_F(ParticleEmitterTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(CleanupOnEntityRemoval))
+{
+  this->LoadWorld("test/worlds/particle_emitter.sdf");
+  this->server->Run(true, 1, false);
+
+  Entity removedEmitterEntity{kNullEntity};
+  Entity survivingEmitterEntity{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    removedEmitterEntity = ecm->EntityByComponents(
+        components::Name("smoke_emitter"));
+    survivingEmitterEntity = ecm->EntityByComponents(
+        components::Name("smoke_generator"));
+  }
+  ASSERT_NE(kNullEntity, removedEmitterEntity);
+  ASSERT_NE(kNullEntity, survivingEmitterEntity);
+
+  transport::Node node;
+  const std::string serviceName =
+      "/world/particle_emitters/particle_emitters";
+  const std::string removedTopic =
+      "/model/smoke_generator_demo_model/link/link/"
+      "particle_emitter/smoke_emitter/cmd";
+  const std::string survivingTopic =
+      "/model/smoke_generator_demo_model_2/link/link/"
+      "particle_emitter/smoke_generator/cmd";
+
+  msgs::ParticleEmitter_V emittersRes;
+  ASSERT_TRUE(this->RequestEmitters(node, serviceName, emittersRes));
+  ASSERT_EQ(2, emittersRes.particle_emitter_size());
+
+  auto pubRemoved = node.Advertise<msgs::ParticleEmitter>(removedTopic);
+  auto pubSurviving = node.Advertise<msgs::ParticleEmitter>(survivingTopic);
+
+  ASSERT_TRUE(this->WaitConnections(pubRemoved, true));
+  ASSERT_TRUE(this->WaitConnections(pubSurviving, true));
+
+  ASSERT_TRUE(this->server->RequestRemoveEntity(
+      "smoke_generator_demo_model", true));
+  this->server->Run(true, 1, false);
+
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_FALSE(ecm->HasEntity(removedEmitterEntity));
+    EXPECT_TRUE(ecm->HasEntity(survivingEmitterEntity));
+  }
+
+  ASSERT_TRUE(this->RequestEmitters(node, serviceName, emittersRes));
+  ASSERT_EQ(1, emittersRes.particle_emitter_size());
+  EXPECT_EQ("smoke_generator", emittersRes.particle_emitter(0).name());
+
+  EXPECT_TRUE(this->WaitConnections(pubRemoved, false));
+  EXPECT_TRUE(pubSurviving.HasConnections());
+
+  // Publishing on the stale topic must not recreate or route commands.
+  msgs::ParticleEmitter staleCmd;
+  staleCmd.mutable_rate()->set_data(12.0);
+  pubRemoved.Publish(staleCmd);
+  this->server->Run(true, 1, false);
+
+  // The surviving emitter must still receive commands.
+  msgs::ParticleEmitter survivingCmd;
+  survivingCmd.mutable_rate()->set_data(42.0);
+  survivingCmd.mutable_emitting()->set_data(false);
+  ASSERT_TRUE(pubSurviving.Publish(survivingCmd));
+
+  bool cmdApplied{false};
+  for (int i = 0; i < 30 && !cmdApplied; ++i)
+  {
+    this->server->Run(true, 1, false);
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    const auto *cmdComp = ecm->Component<components::ParticleEmitterCmd>(
+        survivingEmitterEntity);
+    if (cmdComp != nullptr &&
+        cmdComp->Data().has_rate() &&
+        cmdComp->Data().rate().data() == 42.0 &&
+        cmdComp->Data().has_emitting() &&
+        !cmdComp->Data().emitting().data())
+    {
+      cmdApplied = true;
+    }
+    else
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+  }
+  EXPECT_TRUE(cmdApplied);
+
+  // Queue a command while paused and then remove the surviving emitter's model.
+  msgs::ParticleEmitter pendingCmd;
+  pendingCmd.mutable_rate()->set_data(99.0);
+  ASSERT_TRUE(pubSurviving.Publish(pendingCmd));
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  this->server->RunOnce(true);
+
+  ASSERT_TRUE(this->server->RequestRemoveEntity(
+      "smoke_generator_demo_model_2", true));
+  this->server->Run(true, 2, false);
+
+  ASSERT_TRUE(this->RequestEmitters(node, serviceName, emittersRes));
+  EXPECT_EQ(0, emittersRes.particle_emitter_size());
+  EXPECT_TRUE(this->WaitConnections(pubSurviving, false));
+
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_FALSE(ecm->HasEntity(survivingEmitterEntity));
+    std::size_t cmdCount{0};
+    ecm->Each<components::ParticleEmitterCmd>(
+        [&cmdCount](const Entity &, const components::ParticleEmitterCmd *)
+        {
+          ++cmdCount;
+          return true;
+        });
+    EXPECT_EQ(0u, cmdCount);
+  }
+}
+
+/////////////////////////////////////////////////
+// See https://github.com/gazebosim/gz-sim/issues/3977
+TEST_F(ParticleEmitterTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(SharedTopicCleanup))
+{
+  const std::string sdfString = R"(
+<?xml version="1.0" ?>
+<sdf version="1.8">
+  <world name="shared_emitters">
+    <plugin
+      filename="gz-sim-particle-emitter-system"
+      name="gz::sim::systems::ParticleEmitter">
+    </plugin>
+    <model name="emitter_model_a">
+      <static>true</static>
+      <link name="link">
+        <particle_emitter name="emitter_a" type="point">
+          <topic>/shared_particle_emitter/cmd</topic>
+        </particle_emitter>
+      </link>
+    </model>
+    <model name="emitter_model_b">
+      <static>true</static>
+      <link name="link">
+        <particle_emitter name="emitter_b" type="point">
+          <topic>/shared_particle_emitter/cmd</topic>
+        </particle_emitter>
+      </link>
+    </model>
+  </world>
+</sdf>)";
+
+  this->serverConfig.SetSdfString(sdfString);
+  this->server = std::make_unique<Server>(this->serverConfig);
+  using namespace std::chrono_literals;
+  this->server->SetUpdatePeriod(1ns);
+  this->server->Run(true, 1, false);
+
+  Entity emitterBEntity{kNullEntity};
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    emitterBEntity = ecm->EntityByComponents(components::Name("emitter_b"));
+  }
+  ASSERT_NE(kNullEntity, emitterBEntity);
+
+  transport::Node node;
+  const std::string serviceName =
+      "/world/shared_emitters/particle_emitters";
+  const std::string sharedTopic = "/shared_particle_emitter/cmd";
+
+  msgs::ParticleEmitter_V emittersRes;
+  ASSERT_TRUE(this->RequestEmitters(node, serviceName, emittersRes));
+  ASSERT_EQ(2, emittersRes.particle_emitter_size());
+
+  auto pub = node.Advertise<msgs::ParticleEmitter>(sharedTopic);
+  ASSERT_TRUE(this->WaitConnections(pub, true));
+
+  ASSERT_TRUE(this->server->RequestRemoveEntity("emitter_model_a", true));
+  this->server->Run(true, 1, false);
+
+  ASSERT_TRUE(this->RequestEmitters(node, serviceName, emittersRes));
+  ASSERT_EQ(1, emittersRes.particle_emitter_size());
+  EXPECT_EQ("emitter_b", emittersRes.particle_emitter(0).name());
+  EXPECT_TRUE(pub.HasConnections());
+
+  msgs::ParticleEmitter cmd;
+  cmd.mutable_rate()->set_data(17.0);
+  ASSERT_TRUE(pub.Publish(cmd));
+
+  bool cmdApplied{false};
+  for (int i = 0; i < 30 && !cmdApplied; ++i)
+  {
+    this->server->Run(true, 1, false);
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    const auto *cmdComp = ecm->Component<components::ParticleEmitterCmd>(
+        emitterBEntity);
+    if (cmdComp != nullptr &&
+        cmdComp->Data().has_rate() &&
+        cmdComp->Data().rate().data() == 17.0)
+    {
+      cmdApplied = true;
+    }
+    else
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+  }
+  EXPECT_TRUE(cmdApplied);
+
+  ASSERT_TRUE(this->server->RequestRemoveEntity("emitter_model_b", true));
+  this->server->Run(true, 1, false);
+
+  ASSERT_TRUE(this->RequestEmitters(node, serviceName, emittersRes));
+  EXPECT_EQ(0, emittersRes.particle_emitter_size());
+  EXPECT_TRUE(this->WaitConnections(pub, false));
 }

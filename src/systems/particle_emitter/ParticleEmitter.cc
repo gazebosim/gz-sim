@@ -21,6 +21,8 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <gz/common/Profiler.hh>
 #include <gz/msgs/Utility.hh>
@@ -50,11 +52,21 @@ class gz::sim::systems::ParticleEmitterPrivate
 
   public: bool EmittersService(gz::msgs::ParticleEmitter_V &_res);
 
+  /// \brief Remove tracking state for an emitter entity.
+  /// Must be called with both mutex and serviceMutex held.
+  /// \param[in] _entity Particle emitter entity to remove.
+  /// \param[out] _topicsToUnsubscribe Topics with no remaining emitters.
+  public: void RemoveEmitterLocked(Entity _entity,
+              std::vector<std::string> &_topicsToUnsubscribe);
+
   /// \brief The transport node.
   public: gz::transport::Node node;
 
   /// \brief Map of topic name to particle emitter entity.
   public: std::map<std::string, Entity> emitterTopicMap;
+
+  /// \brief Map of particle emitter entity to command topic name.
+  public: std::map<Entity, std::string> entityTopicMap;
 
   /// \brief Map of Entity to particle emitter command requested externally.
   public: std::map<Entity, gz::msgs::ParticleEmitter> userCmd;
@@ -62,11 +74,12 @@ class gz::sim::systems::ParticleEmitterPrivate
   /// \brief A mutex to protect the user command.
   public: std::mutex mutex;
 
-  /// \brief Protects serviceMsg.
+  /// \brief Protects serviceEmitters.
   public: std::mutex serviceMutex;
 
-  /// \brief Filled on demand for the emitter service.
-  public: msgs::ParticleEmitter_V serviceMsg;
+  /// \brief Cached emitter descriptions keyed by entity for the emitter
+  /// service.
+  public: std::map<Entity, msgs::ParticleEmitter> serviceEmitters;
 };
 
 //////////////////////////////////////////////////
@@ -94,8 +107,50 @@ bool ParticleEmitterPrivate::EmittersService(
   _res.Clear();
 
   std::scoped_lock<std::mutex> lock(this->serviceMutex);
-  _res.CopyFrom(this->serviceMsg);
+  for (const auto & entry : this->serviceEmitters)
+  {
+    _res.add_particle_emitter()->CopyFrom(entry.second);
+  }
   return true;
+}
+
+//////////////////////////////////////////////////
+void ParticleEmitterPrivate::RemoveEmitterLocked(
+    Entity _entity, std::vector<std::string> &_topicsToUnsubscribe)
+{
+  this->userCmd.erase(_entity);
+  this->serviceEmitters.erase(_entity);
+
+  auto topicIt = this->entityTopicMap.find(_entity);
+  if (topicIt == this->entityTopicMap.end())
+    return;
+
+  const std::string topic = topicIt->second;
+  this->entityTopicMap.erase(topicIt);
+
+  auto mapIt = this->emitterTopicMap.find(topic);
+  if (mapIt != this->emitterTopicMap.end() && mapIt->second == _entity)
+  {
+    Entity replacement = kNullEntity;
+    for (const auto & entry : this->entityTopicMap)
+    {
+      if (entry.second == topic)
+      {
+        replacement = entry.first;
+        break;
+      }
+    }
+
+    if (replacement != kNullEntity)
+    {
+      mapIt->second = replacement;
+    }
+    else
+    {
+      this->emitterTopicMap.erase(mapIt);
+      _topicsToUnsubscribe.push_back(topic);
+    }
+  }
 }
 
 //////////////////////////////////////////////////
@@ -139,6 +194,41 @@ void ParticleEmitter::PreUpdate(const gz::sim::UpdateInfo &_info,
 {
   GZ_PROFILE("ParticleEmitter::PreUpdate");
 
+  std::vector<std::string> topicsToUnsubscribe;
+  {
+    std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
+    std::lock_guard<std::mutex> serviceLock(this->dataPtr->serviceMutex);
+
+    _ecm.EachRemoved<components::ParticleEmitter>(
+        [&](const Entity &_entity,
+            const components::ParticleEmitter *) -> bool
+        {
+          this->dataPtr->RemoveEmitterLocked(_entity, topicsToUnsubscribe);
+          return true;
+        });
+
+    std::vector<Entity> staleEntities;
+    for (const auto & entry : this->dataPtr->entityTopicMap)
+    {
+      if (!_ecm.HasEntity(entry.first) ||
+          !_ecm.EntityHasComponentType(
+              entry.first, components::ParticleEmitter::typeId))
+      {
+        staleEntities.push_back(entry.first);
+      }
+    }
+    for (const Entity entity : staleEntities)
+    {
+      this->dataPtr->RemoveEmitterLocked(entity, topicsToUnsubscribe);
+    }
+  }
+
+  // Unsubscribe outside mutex to avoid lock-order inversion with OnCmd.
+  for (const auto & topic : topicsToUnsubscribe)
+  {
+    this->dataPtr->node.Unsubscribe(topic);
+  }
+
   std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
 
   // Create particle emitters
@@ -160,13 +250,16 @@ void ParticleEmitter::PreUpdate(const gz::sim::UpdateInfo &_info,
             topic = topicFromScopedName(_entity, _ecm) + "/cmd";
           }
 
-          // Subscribe to the topic that receives particle emitter commands.
-          if (!this->dataPtr->node.Subscribe(
-                topic, &ParticleEmitterPrivate::OnCmd, this->dataPtr.get()))
+          if (this->dataPtr->emitterTopicMap.find(topic) ==
+              this->dataPtr->emitterTopicMap.end())
           {
-            gzerr << "Error subscribing to topic [" << topic << "]. "
-              << "Particle emitter will not receive updates." << std::endl;
-            return false;
+            if (!this->dataPtr->node.Subscribe(
+                  topic, &ParticleEmitterPrivate::OnCmd, this->dataPtr.get()))
+            {
+              gzerr << "Error subscribing to topic [" << topic << "]. "
+                << "Particle emitter will not receive updates." << std::endl;
+              return false;
+            }
           }
           gzmsg << "Particle emitter["
             << scopedName(_entity, _ecm, "::", false) << "] subscribed "
@@ -175,20 +268,22 @@ void ParticleEmitter::PreUpdate(const gz::sim::UpdateInfo &_info,
           // Store the topic name so that we can apply user commands
           // correctly.
           this->dataPtr->emitterTopicMap[topic] = _entity;
+          this->dataPtr->entityTopicMap[_entity] = topic;
 
-          // Store the emitter information in the service message, which
+          // Store the emitter information in the service map, which
           // can then be used in the particle_emitters service.
-          msgs::ParticleEmitter *emitterMsg =
-            this->dataPtr->serviceMsg.add_particle_emitter();
-          emitterMsg->CopyFrom(_emitter->Data());
-          msgs::Set(emitterMsg->mutable_pose(), _pose->Data());
+          msgs::ParticleEmitter emitterMsg;
+          emitterMsg.CopyFrom(_emitter->Data());
+          msgs::Set(emitterMsg.mutable_pose(), _pose->Data());
 
           // Set the particle emitter frame
-          auto frameData = emitterMsg->mutable_header()->add_data();
+          auto frameData = emitterMsg.mutable_header()->add_data();
           frameData->set_key("frame");
           frameData->add_value(
               removeParentScope(
                 scopedName(_parent->Data(), _ecm, "::", false), "::"));
+
+          this->dataPtr->serviceEmitters[_entity] = std::move(emitterMsg);
 
           return true;
         });
@@ -200,6 +295,13 @@ void ParticleEmitter::PreUpdate(const gz::sim::UpdateInfo &_info,
   // Process each command
   for (const auto & cmd : this->dataPtr->userCmd)
   {
+    if (!_ecm.HasEntity(cmd.first) ||
+        this->dataPtr->entityTopicMap.find(cmd.first) ==
+            this->dataPtr->entityTopicMap.end())
+    {
+      continue;
+    }
+
     // Create component.
     auto emitterComp = _ecm.Component<components::ParticleEmitterCmd>(
         cmd.first);
