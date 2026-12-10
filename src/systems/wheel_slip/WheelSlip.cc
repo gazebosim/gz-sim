@@ -648,11 +648,28 @@ void WheelSlipPrivate::SetSurfaceProperties(
   }
 }
 
+//////////////////////////////////////////////////
+void WheelSlip::PostUpdate(
+    const gz::sim::UpdateInfo &/*_info*/,
+    const gz::sim::EntityComponentManager &_ecm)
+{
+  GZ_PROFILE("WheelSlip::PostUpdate");
+
+  _ecm.EachRemoved<components::Link>(
+      [&](const Entity &_entity, const components::Link *) -> bool
+      {
+        this->dataPtr->mapLinkSurfaceParams.erase(_entity);
+        this->dataPtr->mapLinkParamNames.erase(_entity);
+        return true;
+      });
+}
+
 GZ_ADD_PLUGIN(WheelSlip,
                     System,
                     WheelSlip::ISystemConfigure,
                     WheelSlip::ISystemConfigureParameters,
-                    WheelSlip::ISystemPreUpdate)
+                    WheelSlip::ISystemPreUpdate,
+                    WheelSlip::ISystemPostUpdate)
 
 GZ_ADD_PLUGIN_ALIAS(WheelSlip,
                           "gz::sim::systems::WheelSlip")

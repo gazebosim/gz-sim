@@ -119,7 +119,8 @@ namespace systems
       : public System,
         public ISystemConfigure,
         public ISystemConfigureParameters,
-        public ISystemPreUpdate
+        public ISystemPreUpdate,
+        public ISystemPostUpdate
   {
     /// \brief Constructor
     public: WheelSlip();
@@ -137,6 +138,11 @@ namespace systems
     public: void PreUpdate(
                 const gz::sim::UpdateInfo &_info,
                 gz::sim::EntityComponentManager &_ecm) override;
+
+    // Documentation inherited
+    public: void PostUpdate(
+                const gz::sim::UpdateInfo &_info,
+                const gz::sim::EntityComponentManager &_ecm) override;
 
     // Documentation inherited
     public: void ConfigureParameters(
