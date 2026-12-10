@@ -396,14 +396,9 @@ TEST_F(BreadcrumbsTest, IGN_UTILS_TEST_DISABLED_ON_WIN32(PerformerSetVolume))
   const std::size_t iterTestStart = 1000;
   const std::size_t nIters = iterTestStart + 2000;
 
-<<<<<<< HEAD
   std::optional<math::Pose3d> initialPose;
   testSystem.OnPostUpdate([&](const UpdateInfo &_info,
                              const EntityComponentManager &_ecm)
-=======
-  testSystem.OnPostUpdate([&](const gazebo::UpdateInfo &_info,
-                             const gazebo::EntityComponentManager &_ecm)
->>>>>>> 8c690ff (Clean up various warnings caught by clang12 (#1421))
   {
     // Deploy a performer breadcrumb on a tile that's on the default a level,
     // and check that it causes tile_1 to be loaded since the performer's volume

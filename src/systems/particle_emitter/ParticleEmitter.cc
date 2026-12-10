@@ -310,104 +310,12 @@ void ParticleEmitter::PreUpdate(const ignition::gazebo::UpdateInfo &_info,
 
   std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
 
-<<<<<<< HEAD
   if (!this->dataPtr->newDataReceived)
     return;
 
   // Nothing left to do if paused.
   if (_info.paused)
     return;
-=======
-  // Create particle emitters
-  {
-    std::lock_guard<std::mutex> serviceLock(this->dataPtr->serviceMutex);
-    _ecm.EachNew<components::ParticleEmitter, components::ParentEntity,
-      components::Pose>(
-      [&](const Entity &_entity,
-          const components::ParticleEmitter *_emitter,
-          const components::ParentEntity *_parent,
-          const components::Pose *_pose)->bool
-        {
-          std::string topic;
-
-          // Get the topic information from the header, which is currently a
-          // hack to avoid breaking the particle_emitter.proto message.
-          if (_emitter->Data().has_header())
-          {
-            for (const auto & data : _emitter->Data().header().data())
-            {
-              if (data.key() == "topic" && !data.value().empty())
-              {
-                topic = data.value(0);
-              }
-            }
-          }
-
-          // If a topic has not been specified, then generate topic based
-          // on the scoped name.
-          topic = !topic.empty() ? topic :
-            topicFromScopedName(_entity, _ecm) + "/cmd";
-
-          // Subscribe to the topic that receives particle emitter commands.
-          if (!this->dataPtr->node.Subscribe(
-                topic, &ParticleEmitterPrivate::OnCmd, this->dataPtr.get()))
-          {
-            ignerr << "Error subscribing to topic [" << topic << "]. "
-              << "Particle emitter will not receive updates." << std::endl;
-            return false;
-          }
-          ignmsg << "Particle emitter["
-            << scopedName(_entity, _ecm, "::", false) << "] subscribed "
-            << "to command messages on topic[" << topic << "]\n";
-
-          // Store the topic name so that we can apply user commands
-          // correctly.
-          this->dataPtr->emitterTopicMap[topic] = _entity;
-
-          // Store the emitter information in the service message, which
-          // can then be used in the particle_emitters service.
-          msgs::ParticleEmitter *emitterMsg =
-            this->dataPtr->serviceMsg.add_particle_emitter();
-          emitterMsg->CopyFrom(_emitter->Data());
-          msgs::Set(emitterMsg->mutable_pose(), _pose->Data());
-
-          // Set the topic information if it was not set via SDF.
-          if (!emitterMsg->has_header())
-          {
-            auto headerData = emitterMsg->mutable_header()->add_data();
-            headerData->set_key("topic");
-            headerData->add_value(topic);
-          }
-
-          // Set the particle emitter frame
-          auto frameData = emitterMsg->mutable_header()->add_data();
-          frameData->set_key("frame");
-          frameData->add_value(
-              removeParentScope(
-                scopedName(_parent->Data(), _ecm, "::", false), "::"));
-
-          return true;
-        });
-  }
-
-  if (this->dataPtr->userCmd.empty() || _info.paused)
-    return;
-
-  // Process each command
-  for (const auto & cmd : this->dataPtr->userCmd)
-  {
-    // Create component.
-    auto emitterComp = _ecm.Component<components::ParticleEmitterCmd>(
-        cmd.first);
-    if (!emitterComp)
-    {
-      _ecm.CreateComponent(cmd.first,
-          components::ParticleEmitterCmd(cmd.second));
-    }
-    else
-    {
-      emitterComp->Data() = cmd.second;
->>>>>>> 8c690ff (Clean up various warnings caught by clang12 (#1421))
 
   this->dataPtr->newDataReceived = false;
 

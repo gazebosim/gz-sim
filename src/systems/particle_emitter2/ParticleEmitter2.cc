@@ -158,11 +158,7 @@ void ParticleEmitter2::PreUpdate(const ignition::gazebo::UpdateInfo &_info,
           // hack to avoid breaking the particle_emitter.proto message.
           if (_emitter->Data().has_header())
           {
-<<<<<<< HEAD
             for (const auto &data : _emitter->Data().header().data())
-=======
-            for (const auto & data : _emitter->Data().header().data())
->>>>>>> 8c690ff (Clean up various warnings caught by clang12 (#1421))
             {
               if (data.key() == "topic" && !data.value().empty())
               {
@@ -222,11 +218,7 @@ void ParticleEmitter2::PreUpdate(const ignition::gazebo::UpdateInfo &_info,
     return;
 
   // Process each command
-<<<<<<< HEAD
   for (const auto &cmd : this->dataPtr->userCmd)
-=======
-  for (const auto & cmd : this->dataPtr->userCmd)
->>>>>>> 8c690ff (Clean up various warnings caught by clang12 (#1421))
   {
     // Create component.
     auto emitterComp = _ecm.Component<components::ParticleEmitterCmd>(

@@ -1908,11 +1908,6 @@ void IgnRenderer::HandleMouseTransformControl()
         this->dataPtr->startWorldPos =
           target->WorldPosition();
       }
-<<<<<<< HEAD
-      math::Vector3d worldPos =
-        target->WorldPosition();
-=======
->>>>>>> 8c690ff (Clean up various warnings caught by clang12 (#1421))
       math::Vector3d distance =
         this->dataPtr->transformControl.TranslationFrom2d(axis, start, end);
       if (this->dataPtr->keyEvent.Control())
