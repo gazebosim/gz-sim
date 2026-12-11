@@ -32,6 +32,7 @@
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/JointForceCmd.hh"
 #include "gz/sim/components/JointVelocity.hh"
+#include "gz/sim/components/JointVelocityCmd.hh"
 #include "gz/sim/components/Link.hh"
 #include "gz/sim/components/Name.hh"
 
@@ -409,6 +410,138 @@ TEST_F(JointControllerTestFixture,
   server.Run(true, 1, false);
   server.Run(true, forceIters - samples, false);
   EXPECT_EQ(forceIters, samples);
+}
+
+/////////////////////////////////////////////////
+// Tests that an idle force command on the joint, here from ApplyJointForce,
+// doesn't mask the velocity commands of the JointController.
+TEST_F(JointControllerTestFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(JointVelocityCommandWithZeroForceCmd))
+{
+  using namespace std::chrono_literals;
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(common::joinPaths(
+      PROJECT_SOURCE_PATH, "test", "worlds",
+      "joint_velocity_and_force_cmd.sdf"));
+
+  Server server(serverConfig);
+  server.SetUpdatePeriod(0ns);
+
+  test::Relay testSystem;
+  std::vector<double> velocities;
+  testSystem.OnPostUpdate([&](const UpdateInfo &,
+                              const EntityComponentManager &_ecm)
+      {
+        const auto joint = _ecm.EntityByComponents(
+            components::Joint(), components::Name("j1"));
+        const auto *velocity =
+            _ecm.Component<components::JointVelocity>(joint);
+        if (velocity && !velocity->Data().empty())
+          velocities.push_back(velocity->Data()[0]);
+      });
+  server.AddSystem(testSystem.systemPtr);
+
+  const std::size_t iters = 500;
+  server.Run(true, iters, false);
+  ASSERT_FALSE(velocities.empty());
+  EXPECT_NEAR(5.0, velocities.back(), TOL);
+
+  // A non-zero force command takes precedence over the velocity command.
+  transport::Node node;
+  auto pub = node.Advertise<msgs::Double>(
+      "/model/velocity_and_force/joint/j1/cmd_force");
+  msgs::Double msg;
+  msg.set_data(1.0);
+  pub.Publish(msg);
+  std::this_thread::sleep_for(100ms);
+  server.Run(true, iters, false);
+  // 1 N*m applied to an inertia of 1 kg*m^2 for 0.5 s
+  EXPECT_NEAR(5.5, velocities.back(), 1e-3);
+
+  // Once the force command is zero again, the velocity command is applied.
+  msg.set_data(0.0);
+  pub.Publish(msg);
+  std::this_thread::sleep_for(100ms);
+  server.Run(true, iters, false);
+  EXPECT_NEAR(5.0, velocities.back(), TOL);
+}
+
+/////////////////////////////////////////////////
+// Tests that a zero force command without velocity command leaves the joint
+// free, also after the joint was velocity controlled.
+TEST_F(JointControllerTestFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ZeroForceCmdWithoutVelocityCmd))
+{
+  using namespace std::chrono_literals;
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(common::joinPaths(
+      PROJECT_SOURCE_PATH, "test", "worlds",
+      "joint_velocity_and_force_cmd.sdf"));
+
+  Server server(serverConfig);
+  server.SetUpdatePeriod(0ns);
+
+  bool sendVelocityCmd{true};
+  test::Relay testSystem;
+  testSystem.OnPreUpdate(
+      [&](const UpdateInfo &, EntityComponentManager &_ecm)
+      {
+        const auto joint = _ecm.EntityByComponents(
+            components::Joint(), components::Name("j2"));
+        ASSERT_NE(kNullEntity, joint);
+        if (!_ecm.Component<components::JointVelocity>(joint))
+          _ecm.CreateComponent(joint, components::JointVelocity());
+        if (sendVelocityCmd)
+        {
+          _ecm.SetComponentData<components::JointVelocityCmd>(joint, {3.0});
+        }
+      });
+
+  std::vector<double> velocities;
+  testSystem.OnPostUpdate([&](const UpdateInfo &,
+                              const EntityComponentManager &_ecm)
+      {
+        const auto joint = _ecm.EntityByComponents(
+            components::Joint(), components::Name("j2"));
+        const auto *velocity =
+            _ecm.Component<components::JointVelocity>(joint);
+        if (velocity && !velocity->Data().empty())
+          velocities.push_back(velocity->Data()[0]);
+      });
+  server.AddSystem(testSystem.systemPtr);
+
+  // The velocity command is applied next to the zero force command that
+  // ApplyJointForce writes.
+  const std::size_t iters = 500;
+  server.Run(true, iters, false);
+  ASSERT_FALSE(velocities.empty());
+  EXPECT_NEAR(3.0, velocities.back(), TOL);
+
+  // Without velocity command the zero force is applied, so the joint isn't
+  // held by the previous velocity command and keeps turning.
+  sendVelocityCmd = false;
+  server.Run(true, iters, false);
+  EXPECT_NEAR(3.0, velocities.back(), TOL);
+
+  transport::Node node;
+  auto pub = node.Advertise<msgs::Double>(
+      "/model/force_only/joint/j2/cmd_force");
+  msgs::Double msg;
+  msg.set_data(1.0);
+  pub.Publish(msg);
+  std::this_thread::sleep_for(100ms);
+  server.Run(true, iters, false);
+  // 1 N*m applied to an inertia of 1 kg*m^2 for 0.5 s
+  EXPECT_NEAR(3.5, velocities.back(), 1e-3);
+
+  // A zero force command doesn't leave the previous force applied.
+  msg.set_data(0.0);
+  pub.Publish(msg);
+  std::this_thread::sleep_for(100ms);
+  server.Run(true, iters, false);
+  EXPECT_NEAR(3.5, velocities.back(), 1e-3);
 }
 
 /////////////////////////////////////////////////

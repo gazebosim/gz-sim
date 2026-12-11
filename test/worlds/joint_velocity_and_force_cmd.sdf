@@ -1,0 +1,87 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="default">
+    <gravity>0 0 0</gravity>
+    <physics name="fast" type="ignored">
+      <max_step_size>0.001</max_step_size>
+    </physics>
+
+    <plugin
+      filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+
+    <!-- Velocity controlled joint that also has an idle force command -->
+    <model name="velocity_and_force">
+      <link name="base_link"/>
+      <link name="rotor">
+        <inertial>
+          <mass>1.0</mass>
+          <inertia>
+            <ixx>1.0</ixx>
+            <iyy>1.0</iyy>
+            <izz>1.0</izz>
+          </inertia>
+        </inertial>
+      </link>
+
+      <joint name="base_joint" type="fixed">
+        <parent>world</parent>
+        <child>base_link</child>
+      </joint>
+      <joint name="j1" type="revolute">
+        <parent>base_link</parent>
+        <child>rotor</child>
+        <axis>
+          <xyz>0 0 1</xyz>
+        </axis>
+      </joint>
+
+      <plugin
+        filename="gz-sim-joint-controller-system"
+        name="gz::sim::systems::JointController">
+        <joint_name>j1</joint_name>
+        <initial_velocity>5.0</initial_velocity>
+      </plugin>
+      <plugin
+        filename="gz-sim-apply-joint-force-system"
+        name="gz::sim::systems::ApplyJointForce">
+        <joint_name>j1</joint_name>
+      </plugin>
+    </model>
+
+    <!-- Joint driven only by force commands -->
+    <model name="force_only">
+      <pose>2 0 0 0 0 0</pose>
+      <link name="base_link"/>
+      <link name="rotor">
+        <inertial>
+          <mass>1.0</mass>
+          <inertia>
+            <ixx>1.0</ixx>
+            <iyy>1.0</iyy>
+            <izz>1.0</izz>
+          </inertia>
+        </inertial>
+      </link>
+
+      <joint name="base_joint" type="fixed">
+        <parent>world</parent>
+        <child>base_link</child>
+      </joint>
+      <joint name="j2" type="revolute">
+        <parent>base_link</parent>
+        <child>rotor</child>
+        <axis>
+          <xyz>0 0 1</xyz>
+        </axis>
+      </joint>
+
+      <plugin
+        filename="gz-sim-apply-joint-force-system"
+        name="gz::sim::systems::ApplyJointForce">
+        <joint_name>j2</joint_name>
+      </plugin>
+    </model>
+  </world>
+</sdf>

@@ -2873,7 +2873,15 @@ void PhysicsPrivate::UpdatePhysics(EntityComponentManager &_ecm)
         auto force = _ecm.Component<components::JointForceCmd>(_entity);
         auto velCmd = _ecm.Component<components::JointVelocityCmd>(_entity);
 
-        if (force)
+        // JointForceCmd is zeroed after every step but never removed, so an
+        // all-zero force must not mask a velocity command. A non-zero force
+        // takes precedence over a velocity command. A zero force is still
+        // applied when there is no velocity command.
+        const bool hasNonZeroForce = force &&
+            std::any_of(force->Data().begin(), force->Data().end(),
+                [](const double _f) { return _f != 0.0; });
+
+        if (force && (hasNonZeroForce || !velCmd))
         {
           if (force->Data().size() != jointPhys->GetDegreesOfFreedom())
           {
@@ -2890,7 +2898,7 @@ void PhysicsPrivate::UpdatePhysics(EntityComponentManager &_ecm)
             jointPhys->SetForce(i, force->Data()[i]);
           }
         }
-        // Only set joint velocity if joint force is not set.
+        // Only set joint velocity if no non-zero joint force is set.
         // If both the cmd and reset components are found, cmd is ignored.
         else if (velCmd)
         {
