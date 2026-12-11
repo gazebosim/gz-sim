@@ -24,6 +24,7 @@
 
 #include <gz/common/Util.hh>
 #include <gz/math/Color.hh>
+#include <gz/math/Helpers.hh>
 #include <gz/msgs/Utility.hh>
 #include <gz/msgs/particle_emitter.pb.h>
 #include <gz/msgs/particle_emitter_v.pb.h>
@@ -273,7 +274,7 @@ TEST_F(ParticleEmitterTest,
         survivingEmitterEntity);
     if (cmdComp != nullptr &&
         cmdComp->Data().has_rate() &&
-        cmdComp->Data().rate().data() == 42.0 &&
+        math::equal(cmdComp->Data().rate().data(), 42.0f) &&
         cmdComp->Data().has_emitting() &&
         !cmdComp->Data().emitting().data())
     {
@@ -396,7 +397,7 @@ TEST_F(ParticleEmitterTest,
         emitterBEntity);
     if (cmdComp != nullptr &&
         cmdComp->Data().has_rate() &&
-        cmdComp->Data().rate().data() == 17.0)
+        math::equal(cmdComp->Data().rate().data(), 17.0f))
     {
       cmdApplied = true;
     }
