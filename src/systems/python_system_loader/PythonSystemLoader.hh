@@ -25,9 +25,9 @@
 
 #include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/EventManager.hh"
+#include "gz/sim/Export.hh"
 #include "gz/sim/System.hh"
 #include "gz/sim/config.hh"
-#include "gz/sim/python-system-loader-system/Export.hh"
 
 namespace gz
 {
@@ -65,7 +65,7 @@ namespace systems
 /// The contents of the `<plugin>` tag will be available in the configure method
 /// of the Python system
 // TODO(azeey) Add ParameterConfigure
-class GZ_SIM_PYTHON_SYSTEM_LOADER_SYSTEM_HIDDEN PythonSystemLoader final
+class GZ_SIM_HIDDEN PythonSystemLoader final
     : public System,
       public ISystemConfigure,
       public ISystemPreUpdate,
