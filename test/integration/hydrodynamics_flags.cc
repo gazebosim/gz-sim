@@ -117,10 +117,6 @@ void HydrodynamicsFlagsTest::TestWorld(const std::string &_world,
 }
 
 /////////////////////////////////////////////////
-<<<<<<< HEAD
-/// This test makes sure that the linear velocity is reuduced
-/// disbling the coriolis force and also when disabling the added mass.
-=======
 /// This test makes sure that the Coriolis force and the added mass act in
 /// the right direction when each is enabled on its own. The bodies point
 /// along the world's y axis and get a kick along y and z, so they move
@@ -129,7 +125,6 @@ void HydrodynamicsFlagsTest::TestWorld(const std::string &_world,
 /// a negative rotation about the world's x axis. That direction is what
 /// tells the sign of the Coriolis term. The turning takes energy from the
 /// translation, so the body also slows down along y, whatever the sign.
->>>>>>> 4241a8f (Hydrodynamics: fix the sign of the added mass Coriolis force (#4209))
 TEST_F(HydrodynamicsFlagsTest,
        GZ_UTILS_TEST_DISABLED_ON_WIN32(AddedMassCoriolisFlags))
 {
