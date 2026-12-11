@@ -403,8 +403,9 @@ void TrackedVehicle::Configure(const Entity &_entity,
       std::chrono::duration_cast<std::chrono::steady_clock::duration>(odomPer);
   }
 
-  // Setup odometry.
-  this->dataPtr->odom.SetWheelParams(this->dataPtr->tracksSeparation,
+  // Setup odometry. See UpdateVelocity() for the wheel separation.
+  this->dataPtr->odom.SetWheelParams(
+      this->dataPtr->tracksSeparation / this->dataPtr->steeringEfficiency,
       this->dataPtr->trackHeight/2, this->dataPtr->trackHeight/2);
 
   // Subscribe to commands
@@ -774,6 +775,13 @@ void TrackedVehiclePrivate::UpdateVelocity(
       (2.0 * steeringEfficiencyCopy));
     this->leftSpeed = (linVel - angVel * this->tracksSeparation /
       (2.0 * steeringEfficiencyCopy));
+
+    // These track speeds are the wheel speeds of a diff-drive vehicle with
+    // wheel separation tracksSeparation / steeringEfficiency. The odometry
+    // must use the same model to turn them back into angVel.
+    this->odom.SetWheelParams(
+      this->tracksSeparation / steeringEfficiencyCopy,
+      this->trackHeight / 2, this->trackHeight / 2);
 
     // radius of the turn the robot is doing
     this->desiredRotationRadiusSigned =
