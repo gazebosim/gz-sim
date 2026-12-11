@@ -23,6 +23,7 @@
 #include <gz/msgs/pose_v.pb.h>
 #include <gz/msgs/time.pb.h>
 
+#include <optional>
 #include <stack>
 #include <string>
 #include <unordered_map>
@@ -50,6 +51,7 @@
 #include "gz/sim/components/ParentLinkName.hh"
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/Sensor.hh"
+#include "gz/sim/components/Static.hh"
 #include "gz/sim/components/Visual.hh"
 #include "gz/sim/Conversions.hh"
 #include "gz/sim/Model.hh"
@@ -146,8 +148,8 @@ class gz::sim::systems::PosePublisherPrivate
   public: std::unordered_map<Entity, std::pair<std::string, std::string>>
               entitiesToPublish;
 
-  /// \brief Entities with pose that can change over time, i.e. links connected
-  /// by joints
+  /// \brief Entities with pose that can change over time, i.e. links and
+  /// nested models that can move relative to their parent model
   public: std::unordered_set<Entity> dynamicEntities;
 
   /// \brief A vector that contains the entities and their poses. This could
@@ -402,9 +404,41 @@ PosePublisher::TopicNames PosePublisher::ResolvedTopicNames() const
 }
 
 //////////////////////////////////////////////////
+/// \brief Find a link of a joint by name. The name is scoped relative to the
+/// joint's model, which may be a nested model.
+/// \return The link, the world entity for "world", or kNullEntity.
+static Entity jointLink(const EntityComponentManager &_ecm,
+    const Entity _joint, const std::string &_name)
+{
+  if (_name == "world")
+    return worldEntity(_ecm);
+
+  for (const auto &entity :
+      entitiesFromScopedName(_name, _ecm, _ecm.ParentEntity(_joint)))
+  {
+    if (_ecm.Component<components::Link>(entity))
+      return entity;
+  }
+  return kNullEntity;
+}
+
+//////////////////////////////////////////////////
 void PosePublisherPrivate::InitializeEntitiesToPublish(
     const EntityComponentManager &_ecm)
 {
+  // Links connected by fixed joints form rigid groups (union-find).
+  // rigidGroup() returns the link that represents the group of a link.
+  std::unordered_map<Entity, Entity> fixedTo;
+  auto rigidGroup = [&fixedTo](Entity _link)
+  {
+    for (auto it = fixedTo.find(_link); it != fixedTo.end();
+         it = fixedTo.find(_link))
+    {
+      _link = it->second;
+    }
+    return _link;
+  };
+
   std::stack<Entity> toCheck;
   toCheck.push(this->model.Entity());
   std::vector<Entity> visited;
@@ -462,31 +496,19 @@ void PosePublisherPrivate::InitializeEntitiesToPublish(
       this->entitiesToPublish[entity] = std::make_pair(frame, childFrame);
     }
 
-    // get dynamic entities
-    if (this->staticPosePublisher && joint)
+    // group links connected by fixed joints
+    if (this->staticPosePublisher && joint &&
+        _ecm.ComponentData<components::JointType>(entity) ==
+        sdf::JointType::FIXED)
     {
-      sdf::JointType jointType =
-          _ecm.Component<components::JointType>(entity)->Data();
-      if (jointType != sdf::JointType::INVALID &&
-          jointType != sdf::JointType::FIXED)
+      Entity parentGroup = rigidGroup(jointLink(_ecm, entity,
+          _ecm.Component<components::ParentLinkName>(entity)->Data()));
+      Entity childGroup = rigidGroup(jointLink(_ecm, entity,
+          _ecm.Component<components::ChildLinkName>(entity)->Data()));
+      if (parentGroup != kNullEntity && childGroup != kNullEntity &&
+          parentGroup != childGroup)
       {
-        std::string parentLinkName =
-            _ecm.Component<components::ParentLinkName>(entity)->Data();
-        std::string childLinkName =
-            _ecm.Component<components::ChildLinkName>(entity)->Data();
-
-        auto parentLinkEntity = _ecm.EntityByComponents(
-            components::Name(parentLinkName), components::Link(),
-            components::ParentEntity(this->model.Entity()));
-        auto childLinkEntity = _ecm.EntityByComponents(
-            components::Name(childLinkName), components::Link(),
-            components::ParentEntity(this->model.Entity()));
-
-        // add to list if not a canonical link
-        if (!_ecm.Component<components::CanonicalLink>(parentLinkEntity))
-          this->dynamicEntities.insert(parentLinkEntity);
-        if (!_ecm.Component<components::CanonicalLink>(childLinkEntity))
-          this->dynamicEntities.insert(childLinkEntity);
+        fixedTo[parentGroup] = childGroup;
       }
     }
 
@@ -505,6 +527,37 @@ void PosePublisherPrivate::InitializeEntitiesToPublish(
         // Only add to stack if the entity hasn't been already been visited.
         // This also ensures there are no cycles.
         toCheck.push(*childIt);
+      }
+    }
+  }
+
+  // get dynamic entities: a link can move relative to its model, and a nested
+  // model relative to its parent model, unless it is fixed to the canonical
+  // link of that model. Nothing moves in a static model.
+  if (this->staticPosePublisher &&
+      !_ecm.ComponentData<components::Static>(this->model.Entity())
+          .value_or(false))
+  {
+    for (const auto &entity : this->entitiesToPublish)
+    {
+      std::optional<Entity> link;
+      if (_ecm.Component<components::Link>(entity.first))
+      {
+        link = entity.first;
+      }
+      else if (_ecm.Component<components::Model>(entity.first) &&
+               entity.first != this->model.Entity())
+      {
+        link = _ecm.ComponentData<components::ModelCanonicalLink>(
+            entity.first);
+      }
+
+      auto canonicalLink = _ecm.ComponentData<components::ModelCanonicalLink>(
+          _ecm.ParentEntity(entity.first));
+      if (link && canonicalLink &&
+          rigidGroup(*link) != rigidGroup(*canonicalLink))
+      {
+        this->dynamicEntities.insert(entity.first);
       }
     }
   }
