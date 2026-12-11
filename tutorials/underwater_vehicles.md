@@ -268,7 +268,7 @@ name="gz::sim::systems::LiftDrag">
   <a0>0</a0>
   <area>0.0244</area>
   <upward>0 1 0</upward>
-  <forward>1 0 0</forward>
+  <forward>-1 0 0</forward>
   <link_name>vertical_fins</link_name>
   <cp>0 0 0</cp>
 </plugin>
@@ -286,7 +286,7 @@ name="gz::sim::systems::LiftDrag">
   <a0>0</a0>
   <area>0.0244</area>
   <upward>0 0 1</upward>
-  <forward>1 0 0</forward>
+  <forward>-1 0 0</forward>
   <link_name>horizontal_fins</link_name>
   <cp>0 0 0</cp>
 </plugin>
