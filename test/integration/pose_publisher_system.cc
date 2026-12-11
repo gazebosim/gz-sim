@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include <list>
+#include <map>
 #include <mutex>
 #include <set>
 
@@ -36,6 +37,7 @@
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/Sensor.hh"
+#include "gz/sim/Conversions.hh"
 #include "gz/sim/Model.hh"
 #include "gz/sim/Server.hh"
 #include "gz/sim/SystemLoader.hh"
@@ -641,6 +643,104 @@ TEST_F(PosePublisherTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(StaticPosePublisher))
       EXPECT_EQ(expectedPose, p);
     }
     staticPoseTimestamps.pop_front();
+  }
+}
+
+/////////////////////////////////////////////////
+// Links fixed to a moving link, links of nested models and nested models are
+// published as static only if they can't move relative to their parent frame.
+TEST_F(PosePublisherTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(StaticPosePublisherMovingFrames))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(common::joinPaths(std::string(PROJECT_SOURCE_PATH),
+      "test", "worlds", "pose_publisher_static_frames.sdf"));
+  Server server(serverConfig);
+
+  // Record the poses of the frames that move relative to their parent frame
+  std::map<std::string,
+      std::map<std::chrono::steady_clock::duration, math::Pose3d>> movingPoses;
+  test::Relay testSystem;
+  testSystem.OnPostUpdate(
+      [&movingPoses](const UpdateInfo &_info,
+                     const EntityComponentManager &_ecm)
+    {
+      Model robot(_ecm.EntityByComponents(components::Model(),
+          components::Name("robot")));
+      Model pendulum(robot.ModelByName(_ecm, "pendulum"));
+      const std::map<std::string, Entity> entities{
+          {"robot::arm", robot.LinkByName(_ecm, "arm")},
+          {"robot::tool", robot.LinkByName(_ecm, "tool")},
+          {"robot::pendulum::bob", pendulum.LinkByName(_ecm, "bob")},
+          {"robot::gripper", robot.ModelByName(_ecm, "gripper")}};
+      for (const auto &[name, entity] : entities)
+      {
+        auto poseComp = _ecm.Component<components::Pose>(entity);
+        ASSERT_NE(nullptr, poseComp) << name;
+        movingPoses[name][_info.simTime] = poseComp->Data();
+      }
+    });
+  server.AddSystem(testSystem.systemPtr);
+
+  {
+    const std::lock_guard<std::mutex> lock(mutex);
+    poseVMsgs.clear();
+    staticPoseVMsgs.clear();
+  }
+
+  transport::Node node;
+  node.Subscribe(std::string("/model/robot/pose"), &poseVCb);
+  node.Subscribe(std::string("/model/robot/pose_static"), &staticPoseVCb);
+
+  const unsigned int iters = 500u;
+  server.Run(true, iters, false);
+
+  // Wait for all messages to be received
+  for (int sleep = 0; sleep < 30; ++sleep)
+  {
+    {
+      const std::lock_guard<std::mutex> lock(mutex);
+      if (poseVMsgs.size() == iters && staticPoseVMsgs.size() == iters)
+        break;
+    }
+    std::this_thread::sleep_for(100ms);
+  }
+
+  const std::lock_guard<std::mutex> lock(mutex);
+  ASSERT_EQ(iters, poseVMsgs.size());
+  ASSERT_EQ(iters, staticPoseVMsgs.size());
+
+  auto childFrames = [](const std::vector<msgs::Pose_V> &_msgs)
+  {
+    std::set<std::string> frames;
+    for (const auto &msg : _msgs)
+    {
+      for (const auto &pose : msg.pose())
+        frames.insert(pose.name());
+    }
+    return frames;
+  };
+  EXPECT_EQ(std::set<std::string>({"robot::arm", "robot::tool",
+      "robot::pendulum::bob", "robot::gripper"}), childFrames(poseVMsgs));
+  EXPECT_EQ(std::set<std::string>({"robot::base", "robot::mount",
+      "robot::pendulum", "robot::pendulum::pivot", "robot::gripper::palm",
+      "robot::gripper::finger"}), childFrames(staticPoseVMsgs));
+
+  // The published dynamic poses are the current ones, and they do change
+  for (const auto &msg : poseVMsgs)
+  {
+    for (const auto &pose : msg.pose())
+    {
+      auto time = convert<std::chrono::steady_clock::duration>(
+          pose.header().stamp());
+      EXPECT_EQ(movingPoses[pose.name()][time], msgs::Convert(pose))
+          << pose.name();
+    }
+  }
+  for (const auto &[name, poses] : movingPoses)
+  {
+    EXPECT_LT(0.05, poses.begin()->second.Pos().Distance(
+        poses.rbegin()->second.Pos())) << name;
   }
 }
 

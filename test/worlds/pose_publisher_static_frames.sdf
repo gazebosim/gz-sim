@@ -1,0 +1,109 @@
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <world name="pose_publisher_static_frames">
+
+    <physics name="1ms" type="ode">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>0</real_time_factor>
+    </physics>
+    <plugin
+      filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+
+    <!-- With <static_publisher>, only the frames that can move relative to
+         their parent frame should be published on the dynamic topic:
+         arm, tool, pendulum::bob and gripper. -->
+    <model name="robot">
+      <pose>0 0 2 0 0 0</pose>
+
+      <!-- Canonical link, fixed to the world -->
+      <link name="base"/>
+      <joint name="world_joint" type="fixed">
+        <parent>world</parent>
+        <child>base</child>
+      </joint>
+
+      <!-- Fixed to the canonical link: static -->
+      <link name="mount">
+        <pose>0 0 0.2 0 0 0</pose>
+      </link>
+      <joint name="mount_joint" type="fixed">
+        <parent>base</parent>
+        <child>mount</child>
+      </joint>
+
+      <!-- Swings about the x axis: dynamic -->
+      <link name="arm">
+        <pose>0 0.5 0 0 0 0</pose>
+      </link>
+      <joint name="arm_joint" type="revolute">
+        <pose relative_to="base"/>
+        <parent>base</parent>
+        <child>arm</child>
+        <axis>
+          <xyz>1 0 0</xyz>
+        </axis>
+      </joint>
+
+      <!-- Fixed to the swinging arm: dynamic -->
+      <link name="tool">
+        <pose>0 1 0 0 0 0</pose>
+      </link>
+      <joint name="tool_joint" type="fixed">
+        <parent>arm</parent>
+        <child>tool</child>
+      </joint>
+
+      <!-- Nested model fixed to the canonical link: the nested model and its
+           canonical link are static, the link that swings is dynamic -->
+      <model name="pendulum">
+        <pose>1 0 0 0 0 0</pose>
+        <link name="pivot"/>
+        <link name="bob">
+          <pose>0 0.5 0 0 0 0</pose>
+        </link>
+        <joint name="bob_joint" type="revolute">
+          <pose relative_to="pivot"/>
+          <parent>pivot</parent>
+          <child>bob</child>
+          <axis>
+            <xyz>1 0 0</xyz>
+          </axis>
+        </joint>
+      </model>
+      <joint name="pendulum_joint" type="fixed">
+        <parent>base</parent>
+        <child>pendulum::pivot</child>
+      </joint>
+
+      <!-- Nested model fixed to the swinging tool: the nested model is
+           dynamic, its links are fixed to its canonical link and are static -->
+      <model name="gripper">
+        <pose>0 1 0 0 0 0</pose>
+        <link name="palm"/>
+        <link name="finger">
+          <pose>0 0.1 0 0 0 0</pose>
+        </link>
+        <joint name="finger_joint" type="fixed">
+          <parent>palm</parent>
+          <child>finger</child>
+        </joint>
+      </model>
+      <joint name="gripper_joint" type="fixed">
+        <parent>tool</parent>
+        <child>gripper::palm</child>
+      </joint>
+
+      <plugin
+        filename="gz-sim-pose-publisher-system"
+        name="gz::sim::systems::PosePublisher">
+        <publish_link_pose>true</publish_link_pose>
+        <publish_model_pose>false</publish_model_pose>
+        <publish_nested_model_pose>true</publish_nested_model_pose>
+        <use_pose_vector_msg>true</use_pose_vector_msg>
+        <static_publisher>true</static_publisher>
+      </plugin>
+    </model>
+  </world>
+</sdf>
