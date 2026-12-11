@@ -181,14 +181,12 @@ TEST_F(LogicalAudioTest,
     {
       if (_mic->Data().id == 2u)
       {
-        EXPECT_EQ(_mic->Data().id, 2u);
         EXPECT_DOUBLE_EQ(_mic->Data().volumeDetectionThreshold, 0.1);
         EXPECT_EQ(_pose->Data(), micClosePose);
         checkedMicClose = true;
       }
       else if (_mic->Data().id == 1u)
       {
-        EXPECT_EQ(_mic->Data().id, 1u);
         EXPECT_DOUBLE_EQ(_mic->Data().volumeDetectionThreshold, 0.0);
         EXPECT_EQ(_pose->Data(), micFarPose);
         checkedMicFar = true;
@@ -228,9 +226,6 @@ TEST_F(LogicalAudioTest,
   bool checkedSource2AfterChange{false};
 
   transport::Node node;
-
-  // Step once to initialize systems and advertise services
-  server.Run(true, 1, false);
 
   // make sure the play/stop services exist
   std::vector<std::string> allServices;
