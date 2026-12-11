@@ -1801,6 +1801,91 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Physics))
 }
 
 /////////////////////////////////////////////////
+// Several set_physics requests executed in the same iteration must all take
+// effect, in order of reception.
+TEST_F(UserCommandsTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(PhysicsSeveralRequestsInOneIteration))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
+    "/test/worlds/shapes.sdf");
+  Server server(serverConfig);
+
+  EntityComponentManager *ecm{nullptr};
+  test::Relay testSystem;
+  testSystem.OnPreUpdate([&](const UpdateInfo &,
+                             EntityComponentManager &_ecm)
+      {
+        ecm = &_ecm;
+      });
+  server.AddSystem(testSystem.systemPtr);
+  server.Run(true, 1, false);
+  ASSERT_NE(nullptr, ecm);
+
+  const auto worldEntity = ecm->EntityByComponents(components::World());
+  ASSERT_NE(kNullEntity, worldEntity);
+  ASSERT_NE(nullptr, ecm->Component<components::Physics>(worldEntity));
+  ASSERT_NE(nullptr, ecm->Component<components::Gravity>(worldEntity));
+  auto physics = [&]()
+  {
+    return ecm->Component<components::Physics>(worldEntity)->Data();
+  };
+  auto gravity = [&]()
+  {
+    return ecm->Component<components::Gravity>(worldEntity)->Data();
+  };
+
+  // The server is paused between runs, so all the requests sent before a run
+  // are executed by UserCommands in the same iteration.
+  transport::Node node;
+  auto send = [&](const msgs::Physics &_req)
+  {
+    msgs::Boolean res;
+    bool result{false};
+    EXPECT_TRUE(node.Request("/world/default/set_physics", _req, 5000, res,
+        result));
+    EXPECT_TRUE(result);
+    EXPECT_TRUE(res.data());
+  };
+
+  // A step size, then a real time factor: both are applied
+  msgs::Physics req;
+  req.set_max_step_size(0.002);
+  send(req);
+  req.Clear();
+  req.set_real_time_factor(3.0);
+  send(req);
+  // In the first iteration the commands are executed, in the second one the
+  // resulting PhysicsCmd is applied
+  server.Run(true, 2, false);
+  EXPECT_DOUBLE_EQ(0.002, physics().MaxStepSize());
+  EXPECT_DOUBLE_EQ(3.0, physics().RealTimeFactor());
+
+  // Two step sizes: the last one is applied
+  req.Clear();
+  req.set_max_step_size(0.003);
+  send(req);
+  req.set_max_step_size(0.004);
+  send(req);
+  server.Run(true, 2, false);
+  EXPECT_DOUBLE_EQ(0.004, physics().MaxStepSize());
+  EXPECT_DOUBLE_EQ(3.0, physics().RealTimeFactor());
+
+  // Two gravities, then a request without one: the last gravity is applied
+  req.Clear();
+  msgs::Set(req.mutable_gravity(), math::Vector3d(-2, 6, -9));
+  send(req);
+  msgs::Set(req.mutable_gravity(), math::Vector3d(0, -3, -6));
+  send(req);
+  req.Clear();
+  send(req);
+  server.Run(true, 2, false);
+  EXPECT_EQ(math::Vector3d(0, -3, -6), gravity());
+  EXPECT_DOUBLE_EQ(0.004, physics().MaxStepSize());
+  EXPECT_DOUBLE_EQ(3.0, physics().RealTimeFactor());
+}
+
+/////////////////////////////////////////////////
 TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(WheelSlip))
 {
   // Start server
