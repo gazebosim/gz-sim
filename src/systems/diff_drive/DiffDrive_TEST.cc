@@ -176,3 +176,265 @@ TEST(DiffDriveTest, TopicNamesWithoutNs)
   expectedTopicNames.tfTopic = "/model/diff_drive/tf";
   TestTopicNames(sdfString, expectedTopicNames);
 }
+
+void TestFrameIds(const std::string &_sdfString,
+  const std::string &_expectedFrameId,
+  const std::string &_expectedChildFrameId)
+{
+  EntityComponentManager ecm;
+  EventManager eventMgr;
+  Entity modelEntity;
+  sdf::Plugin pluginSdf;
+
+  LoadWorldModelContext(_sdfString, ecm, eventMgr, modelEntity, pluginSdf);
+
+  DiffDrive plugin;
+  plugin.Configure(modelEntity, pluginSdf.Element(), ecm, eventMgr);
+
+  EXPECT_EQ(plugin.ResolvedFrameId(), _expectedFrameId);
+  EXPECT_EQ(plugin.ResolvedChildFrameId(), _expectedChildFrameId);
+}
+
+TEST(DiffDriveTest, LegacyFrameIds)
+{
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  std::string sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>legacy</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "diff_drive/odom", "diff_drive/test_link");
+
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>legacy</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+            <frame_id>test_relative_frame_id</frame_id>
+            <child_frame_id>test_relative_child_frame_id</child_frame_id>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "test_relative_frame_id", "test_relative_child_frame_id");
+
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>legacy</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+            <frame_id>/test_absolute_frame_id</frame_id>
+            <child_frame_id>/test_absolute_child_frame_id</child_frame_id>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "test_absolute_frame_id", "test_absolute_child_frame_id");
+}
+
+TEST(DiffDriveTest, LocalFrameIds)
+{
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  std::string sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>local</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "odom", "test_link");
+
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>local</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+            <frame_id>test_relative_frame_id</frame_id>
+            <child_frame_id>test_relative_child_frame_id</child_frame_id>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "test_relative_frame_id", "test_relative_child_frame_id");
+
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>local</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+            <frame_id>/test_absolute_frame_id</frame_id>
+            <child_frame_id>/test_absolute_child_frame_id</child_frame_id>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "test_absolute_frame_id", "test_absolute_child_frame_id");
+}
+
+TEST(DiffDriveTest, NamespaceFrameIds)
+{
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  std::string sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>namespaced</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "ns/odom", "ns/test_link");
+
+// Incomplete sdf, only used to test frame_id resolution behavior
+  sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>namespaced</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+            <frame_id>test_relative_frame_id</frame_id>
+            <child_frame_id>test_relative_child_frame_id</child_frame_id>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "ns/test_relative_frame_id", "ns/test_relative_child_frame_id");
+
+// Incomplete sdf, only used to test frame_id resolution behavior
+  sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>namespaced</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+            <frame_id>/test_absolute_frame_id</frame_id>
+            <child_frame_id>/test_absolute_child_frame_id</child_frame_id>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "test_absolute_frame_id", "test_absolute_child_frame_id");
+}
+
+TEST(DiffDriveTest, ScopedFrameIds)
+{
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  std::string sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>scoped</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "diff_drive/odom", "diff_drive/test_link");
+
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>scoped</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+            <frame_id>test_relative_frame_id</frame_id>
+            <child_frame_id>test_relative_child_frame_id</child_frame_id>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "diff_drive/test_relative_frame_id", "diff_drive/test_relative_child_frame_id");
+
+  // Incomplete sdf, only used to test frame_id resolution behavior
+  sdfString = R"(
+    <sdf version='1.10'>
+      <world name='diff_drive_test_world'>
+        <gz:policies>
+          <frame_ids>scoped</frame_ids>
+        </gz:policies>
+        <model name='diff_drive' namespace='ns'>
+          <link name='test_link'/>
+          <plugin name='gz::sim::systems::DiffDrive'
+                  filename='gz-sim-diff-drive-system'>
+            <frame_id>/test_absolute_frame_id</frame_id>
+            <child_frame_id>/test_absolute_child_frame_id</child_frame_id>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  TestFrameIds(sdfString, "test_absolute_frame_id", "test_absolute_child_frame_id");
+}

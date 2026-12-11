@@ -40,6 +40,7 @@
 #include <gz/fuel_tools/Interface.hh>
 #include <gz/fuel_tools/ClientConfig.hh>
 
+#include "gz/sim/Constants.hh"
 #include "gz/sim/components/Actor.hh"
 #include "gz/sim/components/AngularVelocity.hh"
 #include "gz/sim/components/Collision.hh"
@@ -330,6 +331,173 @@ std::string resolvedTopicName(const std::shared_ptr<const sdf::Element> &_sdf,
   }
 
   return validTopic(topics);
+}
+
+//////////////////////////////////////////////////
+FrameIdPolicy frameIdPolicy(const EntityComponentManager &_ecm)
+{
+  Entity world = worldEntity(_ecm);
+  if (world == kNullEntity)
+    return FrameIdPolicy::kLegacy;
+
+  auto worldSdfComp = _ecm.Component<components::WorldSdf>(world);
+  if (!worldSdfComp)
+    return FrameIdPolicy::kLegacy;
+
+  auto worldElem = worldSdfComp->Data().Element();
+  if (!worldElem)
+    return FrameIdPolicy::kLegacy;
+
+  auto policies = worldElem->FindElement(std::string(kPoliciesTag));
+  if (!policies)
+    return FrameIdPolicy::kLegacy;
+
+  const std::string policy = policies->Get<std::string>("frame_ids", "legacy").first;
+  if (policy == "legacy")
+    return FrameIdPolicy::kLegacy;
+  if (policy == "local")
+    return FrameIdPolicy::kLocal;
+  if (policy == "namespaced")
+    return FrameIdPolicy::kNamespaced;
+  if (policy == "scoped")
+    return FrameIdPolicy::kScoped;
+  
+  gzwarn << "Unknown frame_ids policy [" << policy << "], defaulting to legacy"
+          << std::endl;
+  return FrameIdPolicy::kLegacy;
+}
+
+//////////////////////////////////////////////////
+std::string resolvedFrameId(const EntityComponentManager &_ecm,
+  const std::shared_ptr<const sdf::Element> &_sdf,
+  const FrameIdOptions &_options,
+  Entity _entity)
+{
+  FrameIdPolicy policy = frameIdPolicy(_ecm);
+
+  std::string customFrameId;
+  if (_sdf && _sdf->HasElement(_options.sdfElementName))
+  {
+    customFrameId = _sdf->Get<std::string>(_options.sdfElementName);
+  }
+
+  if (!customFrameId.empty() && customFrameId.front() == '/')
+  {
+    // TODO: Not sure whether to keep the leading '/' or not.
+    const auto pos = customFrameId.find_first_not_of('/');
+    return pos == std::string::npos ? "" : customFrameId.substr(pos);
+  }
+
+  const auto nameComp = _ecm.Component<components::Name>(_entity);
+  const std::string entityName = nameComp ? nameComp->Data() : "";
+  std::string result;
+
+  if (policy == FrameIdPolicy::kLegacy)
+  {
+    if (!customFrameId.empty())
+    {
+      result = customFrameId;
+    }
+    else
+    {
+      result = _options.legacyFrameId;
+    }
+  }
+  else if (policy == FrameIdPolicy::kLocal)
+  {
+    if (!customFrameId.empty())
+    {
+      result = customFrameId;
+    }
+    else
+    {
+      if (!_options.defaultFrameIdSuffix.empty())
+      {
+        result = _options.defaultFrameIdSuffix;
+      }
+      else
+      {
+        result = entityName;
+      }
+    }
+  }
+  else if (policy == FrameIdPolicy::kNamespaced)
+  {
+    std::string ns = scopedNamespace(_ecm, _entity);
+    ns.erase(ns.find_last_not_of('/') + 1);
+
+    if (!customFrameId.empty())
+    {
+      result = ns + "/" + customFrameId;
+    }
+    else
+    {
+      if (!_options.defaultFrameIdSuffix.empty())
+      {
+        if (_options.defaultFrameIdSuffix.front() == '/')
+        {
+          result = _options.defaultFrameIdSuffix;
+        }
+        else
+        {
+          result = ns + "/" + _options.defaultFrameIdSuffix;
+        }
+      }
+      else
+      {
+        result = ns + "/" + entityName;
+      }
+    }
+  }
+  else if (policy == FrameIdPolicy::kScoped)
+  {
+    std::string prefix;
+    if (_options.scopeSearchFromParent)
+    {
+      const auto parentComp = _ecm.Component<components::ParentEntity>(_entity);
+      if (parentComp)
+      {
+        Entity parentEntity = parentComp->Data();
+        if (!_ecm.Component<components::World>(parentEntity))
+        {
+          // Omit the parent from the prefix if it is a world.
+          prefix = removeParentScope(scopedName(parentEntity, _ecm, "/", false), "/");
+          prefix.erase(prefix.find_last_not_of('/') + 1);
+        }
+      }
+    }
+    else
+    {
+      prefix = removeParentScope(scopedName(_entity, _ecm, "/", false), "/");
+      prefix.erase(prefix.find_last_not_of('/') + 1);
+    }
+
+    if (!customFrameId.empty())
+    {
+      result = prefix + "/" + customFrameId;
+    }
+    else
+    {
+      if (!_options.defaultFrameIdSuffix.empty())
+      {
+        if (_options.defaultFrameIdSuffix.front() == '/')
+        {
+          result = _options.defaultFrameIdSuffix;
+        }
+        else
+        {
+          result = prefix + "/" + _options.defaultFrameIdSuffix;
+        }
+      }
+      else
+      {
+        result = prefix + "/" + entityName;
+      }
+    }
+  }
+
+  // TODO: Not sure whether to keep the leading '/' or not.
+  return result.erase(0, result.find_first_not_of('/'));;
 }
 
 //////////////////////////////////////////////////

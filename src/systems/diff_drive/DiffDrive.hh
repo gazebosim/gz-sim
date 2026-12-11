@@ -193,6 +193,10 @@ namespace systems
     /// \brief Get the resolved topic names
     public: TopicNames ResolvedTopicNames() const;
 
+    public: std::string ResolvedFrameId() const;
+
+    public: std::string ResolvedChildFrameId() const;
+
     /// \brief Private data pointer
     private: std::unique_ptr<DiffDrivePrivate> dataPtr;
   };
