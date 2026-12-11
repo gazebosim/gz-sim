@@ -124,8 +124,11 @@ std::vector<math::Vector3d> HydrodynamicsCurrentsTest::Drift(
 TEST_F(HydrodynamicsCurrentsTest,
        GZ_UTILS_TEST_DISABLED_ON_WIN32(CurrentFromTopic))
 {
-  auto world = common::joinPaths(std::string(PROJECT_BINARY_PATH),
-      "test", "worlds", "hydrodynamics.sdf");
+  // A world of its own: every plugin without a namespace listens on
+  // /ocean_current, and the added-mass bodies in hydrodynamics.sdf run away
+  // when the current steps.
+  auto world = common::joinPaths(std::string(PROJECT_SOURCE_PATH),
+      "test", "worlds", "hydrodynamics_topic.sdf");
 
   transport::Node node;
   auto pub = node.Advertise<msgs::Vector3d>("/ocean_current");
@@ -200,7 +203,9 @@ TEST_F(HydrodynamicsCurrentsTest,
 }
 
 /////////////////////////////////////////////////
-/// A table that turns from +x to +y at t = 2 s turns the drift with it.
+/// A table that turns from +x at t = 0 to +y at t = 2 s turns the drift
+/// with it. The lookup interpolates in time, so the current turns gradually
+/// over those two seconds.
 TEST_F(HydrodynamicsCurrentsTest,
        GZ_UTILS_TEST_DISABLED_ON_WIN32(CurrentTimeVarying))
 {
