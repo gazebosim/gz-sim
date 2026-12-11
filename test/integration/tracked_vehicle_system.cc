@@ -17,6 +17,8 @@
 
 #include <gtest/gtest.h>
 
+#include <mutex>
+
 #include <gz/msgs/double.pb.h>
 #include <gz/msgs/odometry.pb.h>
 #include <gz/msgs/pose.pb.h>
@@ -147,9 +149,11 @@ class TrackedVehicleTest : public InternalFixture<::testing::Test>
   /// \param[in] _sdfFile SDF file to load.
   /// \param[in] _cmdVelTopic Command velocity topic.
   /// \param[in] _odomTopic Odometry topic.
+  /// \param[in] _steeringEfficiencyTopic Steering efficiency topic.
   protected: void TestPublishCmd(const std::string &_sdfFile,
                                  const std::string &_cmdVelTopic,
-                                 const std::string &_odomTopic)
+                                 const std::string &_odomTopic,
+                                 const std::string &_steeringEfficiencyTopic)
   {
     // Start server
     ServerConfig serverConfig;
@@ -185,9 +189,11 @@ class TrackedVehicleTest : public InternalFixture<::testing::Test>
     test::Relay testSystem;
     Entity modelEntity {kNullEntity};
     std::vector<math::Pose3d> poses;
-    testSystem.OnPostUpdate([&](const UpdateInfo &,
+    double simTime{0.0};
+    testSystem.OnPostUpdate([&](const UpdateInfo &_info,
       const EntityComponentManager &_ecm)
       {
+        simTime = std::chrono::duration<double>(_info.simTime).count();
         modelEntity = _ecm.EntityByComponents(
           components::Model(),
           components::Name("simple_tracked"));
@@ -217,6 +223,9 @@ class TrackedVehicleTest : public InternalFixture<::testing::Test>
     double period{1.0 / 50.0};
     double lastMsgTime{1.0};
     std::vector<math::Pose3d> odomPoses;
+    std::mutex odomMutex;
+    double lastOdomTime{0.0};
+    double lastOdomYawRate{0.0};
     std::function<void(const msgs::Odometry &)> odomCb =
       [&](const msgs::Odometry &_msg)
       {
@@ -231,11 +240,30 @@ class TrackedVehicleTest : public InternalFixture<::testing::Test>
         lastMsgTime = msgTime;
 
         odomPoses.push_back(msgs::Convert(_msg.pose()));
+
+        std::lock_guard<std::mutex> lock(odomMutex);
+        lastOdomTime = msgTime;
+        lastOdomYawRate = _msg.twist().angular().z();
+      };
+
+    // Wait for an odometry message stamped after _time and return its yaw
+    // rate.
+    auto odomYawRateAfter = [&](double _time)
+      {
+        EXPECT_TRUE(waitUntil(5000, [&]
+          {
+            std::lock_guard<std::mutex> lock(odomMutex);
+            return lastOdomTime > _time;
+          }));
+        std::lock_guard<std::mutex> lock(odomMutex);
+        return lastOdomYawRate;
       };
 
     // Publish command and check that vehicle moved
     transport::Node node;
     auto pub = node.Advertise<msgs::Twist>(_cmdVelTopic);
+    auto efficiencyPub =
+      node.Advertise<msgs::Double>(_steeringEfficiencyTopic);
     node.Subscribe(_odomTopic, odomCb);
 
     msgs::Twist msg;
@@ -311,6 +339,7 @@ class TrackedVehicleTest : public InternalFixture<::testing::Test>
     // Test rotation in place - 1 sec rotation, should turn 0.25 rad.
 
     const auto middlePose = poses.back();
+    const double rotationStartTime = simTime;
 
     // Take care when changing this value - if too high, it could get restricted
     // by the max speed of the tracks.
@@ -328,6 +357,11 @@ class TrackedVehicleTest : public InternalFixture<::testing::Test>
       poses.back().Rot().Pitch(), middlePose.Rot().Pitch(), 1e-2);
     EXPECT_ANGLE_NEAR(poses.back().Rot().Yaw(),
                       middlePose.Rot().Yaw() + rotationSpeed, 1e-1);
+
+    // The odometry is computed from the commanded track speeds, so it should
+    // report the commanded yaw rate, whatever the steering efficiency.
+    EXPECT_NEAR(rotationSpeed, odomYawRateAfter(rotationStartTime + 0.5),
+                1e-3);
 
     // Test following a circular path.
 
@@ -466,6 +500,21 @@ class TrackedVehicleTest : public InternalFixture<::testing::Test>
     // Verify that the vehicle did not move
     poses.back().SetZ(beforeCylinderPose.Pos().Z());  // ignore Z offset
     verifyPose(poses.back(), beforeCylinderPose);
+
+    // Test that the odometry follows changes of the steering efficiency.
+    // The odometry only depends on the commanded track speeds, so it does not
+    // matter that the vehicle cannot move.
+    const double efficiencyChangeTime = simTime;
+    msgs::Double efficiencyMsg;
+    efficiencyMsg.set_data(0.8);
+    efficiencyPub.Publish(efficiencyMsg);
+    msgs::Set(msg.mutable_linear(), math::Vector3d(0, 0, 0));
+    msgs::Set(msg.mutable_angular(), math::Vector3d(0, 0, rotationSpeed));
+    pub.Publish(msg);
+    server.Run(true, 1000, false);
+
+    EXPECT_NEAR(rotationSpeed, odomYawRateAfter(efficiencyChangeTime + 0.5),
+                1e-3);
   }
 
   /// \param[in] _sdfFile SDF file to load.
@@ -693,7 +742,8 @@ TEST_F(TrackedVehicleTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(PublishCmd))
     std::string(PROJECT_SOURCE_PATH) +
     "/test/worlds/tracked_vehicle_simple.sdf",
     "/model/simple_tracked/cmd_vel",
-    "/model/simple_tracked/odometry");
+    "/model/simple_tracked/odometry",
+    "/model/simple_tracked/steering_efficiency");
 }
 
 /////////////////////////////////////////////////
