@@ -1529,11 +1529,27 @@ bool PhysicsCommand::Execute()
     return false;
   }
 
-  if (!this->iface->ecm->EntityHasComponentType(worldEntity,
-    components::PhysicsCmd().TypeId()))
+  auto physicsCmdComp =
+    this->iface->ecm->Component<components::PhysicsCmd>(worldEntity);
+  if (!physicsCmdComp)
   {
     this->iface->ecm->CreateComponent(worldEntity,
         components::PhysicsCmd(*physicsMsg));
+  }
+  else
+  {
+    // Another request was executed in this iteration and is still pending.
+    // Merge this one into it, so that every request takes effect in order of
+    // reception. As in SimulationRunner::UpdatePhysicsParams, a step size or
+    // real time factor that is not positive means "unchanged", and a gravity
+    // that is set replaces the previous one as a whole.
+    auto &pending = physicsCmdComp->Data();
+    if (physicsMsg->max_step_size() > 0)
+      pending.set_max_step_size(physicsMsg->max_step_size());
+    if (physicsMsg->real_time_factor() > 0)
+      pending.set_real_time_factor(physicsMsg->real_time_factor());
+    if (physicsMsg->has_gravity())
+      *pending.mutable_gravity() = physicsMsg->gravity();
   }
 
   return true;
