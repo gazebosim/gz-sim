@@ -19,6 +19,8 @@
 #include <gz/common/Console.hh>
 #include <gz/sim/components/Altimeter.hh>
 
+#include <QQmlContext>
+
 #include "Altimeter.hh"
 #include "ComponentInspectorEditor.hh"
 #include "Types.hh"

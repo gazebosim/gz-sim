@@ -17,6 +17,9 @@
 #include <sdf/Joint.hh>
 
 #include <gz/common/Console.hh>
+
+#include <QQmlContext>
+
 #include "gz/sim/components/JointType.hh"
 #include "gz/sim/components/ParentEntity.hh"
 #include "gz/sim/components/Recreate.hh"

@@ -26,6 +26,8 @@
 
 #include <gz/rendering/Camera.hh>
 
+#include <QQuickItem>
+
 namespace gz
 {
 namespace sim

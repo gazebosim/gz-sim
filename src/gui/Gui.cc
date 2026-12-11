@@ -20,6 +20,13 @@
 #include <gz/msgs/stringmsg_v.pb.h>
 #include <tinyxml2.h>
 
+#include <QLibraryInfo>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QScreen>
 
 #include <gz/common/Console.hh>

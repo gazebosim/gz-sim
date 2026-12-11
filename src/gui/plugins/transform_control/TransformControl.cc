@@ -15,6 +15,8 @@
  *
 */
 
+#include <QQuickWindow>
+
 #include "TransformControl.hh"
 
 #include <gz/msgs/boolean.pb.h>

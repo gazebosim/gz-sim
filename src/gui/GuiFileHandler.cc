@@ -26,6 +26,8 @@
 #include <gz/gui/Application.hh>
 #include <gz/msgs/Utility.hh>
 
+#include <QUrl>
+
 #include "GuiFileHandler.hh"
 
 using namespace gz;

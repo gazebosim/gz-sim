@@ -30,6 +30,7 @@
 #include <regex>
 #include <unordered_map>
 #include <QColorDialog>
+#include <QQmlContext>
 #include <gz/common/Console.hh>
 #include <gz/common/Profiler.hh>
 #include <gz/gui/Application.hh>

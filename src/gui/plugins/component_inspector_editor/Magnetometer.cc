@@ -19,6 +19,8 @@
 #include <gz/common/Console.hh>
 #include <gz/sim/components/Magnetometer.hh>
 
+#include <QQmlContext>
+
 #include "ComponentInspectorEditor.hh"
 #include "Magnetometer.hh"
 #include "Types.hh"
