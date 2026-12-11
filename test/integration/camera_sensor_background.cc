@@ -25,7 +25,6 @@
 #include <gz/utils/ExtraTestMacros.hh>
 
 #include "gz/sim/Server.hh"
-#include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
