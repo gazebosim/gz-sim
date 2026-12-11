@@ -69,7 +69,7 @@ class Controller:
 
         # P for yaw and pitch control.
         self.kYawAngle = -0.5
-        self.kPitchAngle = 0.6
+        self.kPitchAngle = -0.6
 
     # Set the target states to be tracked,
     # i.e. linear speed (m/s), pitch and yaw angles (rad).
