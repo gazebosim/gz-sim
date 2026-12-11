@@ -5,7 +5,7 @@ Deprecated code produces compile-time warnings. These warning serve as
 notification to users that their code should be upgraded. The next major
 release will remove the deprecated code.
 
-## Gazebo Sim 10.5.X to 10.6.X
+## Gazebo Sim 10.7.X to 10.8.X
 
 * **Hydrodynamics**
   * The Coriolis terms of the plugin's added mass (`<xDotU>` and the other
@@ -25,6 +25,8 @@ release will remove the deprecated code.
   * The plugin no longer applies its own Coriolis force, from its added
     mass parameters, to a link with `<fluid_added_mass>`: the physics
     engine already applies it.
+
+## Gazebo Sim 10.5.X to 10.6.X
 
 * **Buoyancy**
   * The graded buoyancy mode now accounts for the orientation of each
