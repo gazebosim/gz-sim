@@ -264,9 +264,9 @@ void DopplerVelocityLogSystem::Implementation::DoPreUpdate(
   const gz::sim::UpdateInfo &,
   gz::sim::EntityComponentManager &_ecm)
 {
-  // Read the world's environmental data whenever it is present, not only
-  // while the world entity is new: a sensor spawned later must see it, and
-  // a reload puts a new data set on the component.
+  // Read the world's environmental data whenever it changes, not only
+  // while the world entity is new, so a data set reloaded at run time
+  // reaches the sensors too.
   {
     const auto *env = _ecm.Component<gz::sim::components::Environment>(
         gz::sim::worldEntity(_ecm));

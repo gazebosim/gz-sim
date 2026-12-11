@@ -365,11 +365,14 @@ TEST_F(HydrodynamicsTest,
 /////////////////////////////////////////////////
 /// A current table reloaded at run time, through the environment topic,
 /// must reach the plugin: it used to read the table once and keep it.
+/// It runs in its own world: the reload changes the current for every
+/// body, and the added-mass spheres in hydrodynamics.sdf blow up on that
+/// step change.
 TEST_F(HydrodynamicsTest,
        GZ_UTILS_TEST_DISABLED_ON_WIN32(CurrentFromReloadedTable))
 {
   auto world = common::joinPaths(std::string(PROJECT_BINARY_PATH),
-      "test", "worlds", "hydrodynamics.sdf");
+      "test", "worlds", "hydrodynamics_reload.sdf");
 
   ServerConfig serverConfig;
   serverConfig.SetSdfFile(world);
@@ -414,7 +417,7 @@ TEST_F(HydrodynamicsTest,
   // Reload the environment with a table of (0, 1, 0).
   transport::Node node;
   auto pub = node.Advertise<msgs::DataLoadPathOptions>(
-      "/world/hydrodynamics/environment");
+      "/world/hydrodynamics_reload/environment");
   for (int i = 0; i < 50 && !pub.HasConnections(); ++i)
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
   ASSERT_TRUE(pub.HasConnections());

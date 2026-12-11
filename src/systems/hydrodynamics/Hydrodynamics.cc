@@ -189,6 +189,11 @@ class gz::sim::systems::HydrodynamicsPrivateData
 
     for (std::size_t i = 0; i < 3; i++)
     {
+      // No session: no lookup tag for this axis, or its column is not in
+      // the data (already warned about when the data was read).
+      if (!this->session[i].has_value())
+        continue;
+
       if (!this->axisComponents[i].empty())
       {
         if (!this->gridField->staticTime)
