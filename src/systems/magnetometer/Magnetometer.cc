@@ -17,6 +17,7 @@
 
 #include "Magnetometer.hh"
 
+#include <cmath>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -194,8 +195,8 @@ class gz::sim::systems::MagnetometerPrivate
     }
 
     /* round down to nearest sampling resolution */
-    float min_lat = static_cast<int>(lat / SAMPLING_RES) * SAMPLING_RES;
-    float min_lon = static_cast<int>(lon / SAMPLING_RES) * SAMPLING_RES;
+    float min_lat = std::floor(lat / SAMPLING_RES) * SAMPLING_RES;
+    float min_lon = std::floor(lon / SAMPLING_RES) * SAMPLING_RES;
 
     /* find index of nearest low sampling point */
     unsigned min_lat_index =
