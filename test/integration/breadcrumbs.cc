@@ -666,6 +666,41 @@ TEST_F(BreadcrumbsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LevelLoadUnload))
 }
 
 /////////////////////////////////////////////////
+// Verify that removing a deployed breadcrumb before disable_physics_time
+// elapses does not crash Breadcrumbs::PreUpdate.
+TEST_F(BreadcrumbsTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemoveBeforeDisablePhysics))
+{
+  this->LoadWorld(common::joinPaths("test", "worlds", "breadcrumbs.sdf"));
+
+  transport::Node node;
+  auto deployB2 =
+      node.Advertise<msgs::Empty>("/model/vehicle_blue/breadcrumbs/B2/deploy");
+
+  this->server->Run(true, 10, false);
+  deployB2.Publish(msgs::Empty());
+
+  // Step until B2_0 is spawned, well before disable_physics_time elapses.
+  ASSERT_TRUE(test::StepUntil(*this->server, 500, [&]
+  {
+    return this->server->HasEntity("B2_0");
+  }));
+
+  {
+    auto ecm = this->server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    Entity b2 = ecm->EntityByComponents(
+        components::Model(), components::Name("B2_0"));
+    ASSERT_NE(kNullEntity, b2);
+    ecm->RequestRemoveEntity(b2);
+  }
+
+  // Step past disable_physics_time; Breadcrumbs must skip the removed entity.
+  this->server->Run(true, 2000, false);
+  EXPECT_FALSE(this->server->HasEntity("B2_0"));
+}
+
+/////////////////////////////////////////////////
 /// Main
 int main(int _argc, char **_argv)
 {
