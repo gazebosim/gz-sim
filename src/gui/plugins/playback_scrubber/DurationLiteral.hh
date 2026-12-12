@@ -18,13 +18,27 @@
 #ifndef GZ_SIM_GUI_PLAYBACK_SCRUBBER_DURATION_LITERAL_HH_
 #define GZ_SIM_GUI_PLAYBACK_SCRUBBER_DURATION_LITERAL_HH_
 
+#include <chrono>
 #include <cstdint>
+#include <exception>
 #include <limits>
 #include <regex>
 #include <string>
 
 namespace gz::sim::detail
 {
+/// \brief Check whether whole seconds fit in the playback clock.
+/// \param[in] _seconds Duration in whole seconds.
+/// \return True if the duration can be represented safely.
+inline bool IsPlaybackDurationRepresentable(int64_t _seconds)
+{
+  const auto maxSeconds = std::chrono::duration_cast<
+      std::chrono::seconds>(
+          std::chrono::steady_clock::duration::max()).count();
+
+  return _seconds >= 0 && _seconds <= maxSeconds;
+}
+
 /// \brief Parse a compact duration literal such as `200s` or `2h 19m 27s`.
 /// \param[in] _input Duration literal to parse.
 /// \param[out] _seconds Parsed duration in whole seconds.

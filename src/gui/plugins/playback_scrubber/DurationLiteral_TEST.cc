@@ -57,3 +57,23 @@ TEST(DurationLiteral, Invalid)
   EXPECT_FALSE(sim::detail::ParseDurationLiteral(
       "9223372036854775807d", seconds));
 }
+
+
+TEST(DurationLiteral, PlaybackClockRange)
+{
+  const auto maxSeconds = std::chrono::duration_cast<
+      std::chrono::seconds>(
+          std::chrono::steady_clock::duration::max()).count();
+
+  EXPECT_TRUE(sim::detail::IsPlaybackDurationRepresentable(0));
+  EXPECT_TRUE(sim::detail::IsPlaybackDurationRepresentable(maxSeconds));
+  EXPECT_FALSE(sim::detail::IsPlaybackDurationRepresentable(-1));
+
+  if (maxSeconds < std::numeric_limits<int64_t>::max())
+  {
+    EXPECT_FALSE(
+        sim::detail::IsPlaybackDurationRepresentable(maxSeconds + 1));
+    EXPECT_FALSE(sim::detail::IsPlaybackDurationRepresentable(
+        std::numeric_limits<int64_t>::max()));
+  }
+}

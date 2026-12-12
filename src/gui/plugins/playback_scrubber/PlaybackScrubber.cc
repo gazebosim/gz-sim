@@ -202,7 +202,8 @@ void PlaybackScrubber::OnTimeEntered(const QString &_time)
   if (enteredTime == math::secNsecToTimePoint(-1, 0))
   {
     int64_t durationSeconds = 0;
-    if (detail::ParseDurationLiteral(time, durationSeconds))
+    if (detail::ParseDurationLiteral(time, durationSeconds) &&
+        detail::IsPlaybackDurationRepresentable(durationSeconds))
       enteredTime = math::secNsecToTimePoint(durationSeconds, 0);
   }
 
