@@ -38,7 +38,13 @@ def export_sdf(prefix_path):
         filemode=8,
     )
 
-    # objects = bpy.context.selected_objects
+    # COLLADA can append an extension to Blender's image data-block name.
+    dae = ET.parse(path.join(prefix_path, meshes_folder_prefix, dae_filename))
+    image_files = {
+        image.get("name"): image.findtext("{*}init_from")
+        for image in dae.findall(".//{*}library_images/{*}image")
+    }
+
     objects = bpy.context.selectable_objects
     mesh_objects = [o for o in objects if o.type == "MESH"]
     light_objects = [o for o in objects if o.type == "LIGHT"]
@@ -67,14 +73,16 @@ def export_sdf(prefix_path):
 
         # grab diffuse/albedo map
         diffuse_map = ""
-        if o.active_material is not None:
+        if o.active_material is not None and o.active_material.node_tree:
             nodes = o.active_material.node_tree.nodes
-            principled = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+            principled = next((n for n in nodes if n.type == "BSDF_PRINCIPLED"), None)
             if principled is not None:
                 base_color = principled.inputs["Base Color"]
                 if len(base_color.links):
                     link_node = base_color.links[0].from_node
-                    diffuse_map = link_node.image.name
+                    if link_node.type == "TEX_IMAGE" and link_node.image:
+                        name = link_node.image.name
+                        diffuse_map = image_files.get(name) or name
 
         # setup diffuse/specular color
         material = ET.SubElement(visual, "material")
@@ -89,7 +97,7 @@ def export_sdf(prefix_path):
             albedo_map.text = path.join(meshes_folder_prefix, diffuse_map)
 
         # for lightmapping, add the UV and turn off casting of shadows
-        if path.isfile(lightmap_filename):
+        if path.isfile(path.join(prefix_path, meshes_folder_prefix, lightmap_filename)):
             light_map = ET.SubElement(metal, "light_map", attrib={"uv_set": "1"})
             light_map.text = path.join(meshes_folder_prefix, lightmap_filename)
 
@@ -137,6 +145,11 @@ def export_sdf(prefix_path):
             light = ET.SubElement(link, "light", attrib={"name": l.name, "type": "directional"})
             diffuse = ET.SubElement(light, "diffuse")
             diffuse.text = f"{blender_light.color.r} {blender_light.color.g} {blender_light.color.b} 1.0"
+
+        if blender_light.type in ["POINT", "SPOT"]:
+            pose = ET.SubElement(light, "pose")
+            x, y, z = l.matrix_world.translation
+            pose.text = f"{x} {y} {z} 0 0 0"
 
         if blender_light.type in ["SUN", "SPOT"]:
             direction = ET.SubElement(light, "direction")
