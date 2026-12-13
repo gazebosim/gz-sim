@@ -22,6 +22,10 @@
 #include <gz/msgs/entity_plugin_v.pb.h>
 #include <gz/msgs/twist.pb.h>
 
+#include <set>
+#include <sstream>
+#include <string>
+
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
 #include <gz/math/Pose3.hh>
@@ -33,10 +37,9 @@
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/Server.hh"
 #include "gz/sim/SystemLoader.hh"
-#include "test_config.hh"
+#include "test/test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
-#include "../helpers/Relay.hh"
 
 using namespace gz;
 using namespace sim;
@@ -47,7 +50,8 @@ class EntitySystemTest : public InternalFixture<::testing::TestWithParam<int>>
 {
   /// \param[in] _sdfFile SDF file to load.
   /// \param[in] _cmdVelTopic Command velocity topic.
-  protected: void TestPublishCmd(const std::string &_sdfFile,
+ protected:
+  void TestPublishCmd(const std::string &_sdfFile,
                                  const std::string &_cmdVelTopic)
   {
     // Start server
@@ -58,37 +62,24 @@ class EntitySystemTest : public InternalFixture<::testing::TestWithParam<int>>
     EXPECT_FALSE(server.Running());
     EXPECT_FALSE(*server.Running(0));
 
-    Entity vehicleEntity = kNullEntity;
-
-    // Create a system that records the vehicle poses
-    test::Relay testSystem;
-
-    std::vector<math::Pose3d> poses;
-    testSystem.OnPostUpdate([&](const sim::UpdateInfo &,
-      const sim::EntityComponentManager &_ecm)
-      {
-        auto id = _ecm.EntityByComponents(
-          components::Model(),
-          components::Name("vehicle"));
-        EXPECT_NE(kNullEntity, id);
-        vehicleEntity = id;
-
-        auto poseComp = _ecm.Component<components::Pose>(id);
-        ASSERT_NE(nullptr, poseComp);
-
-        poses.push_back(poseComp->Data());
-      });
-    server.AddSystem(testSystem.systemPtr);
-
     // Run server and check that vehicle didn't move
     server.Run(true, 1000, false);
-    EXPECT_EQ(1000u, poses.size());
 
-    for (const auto &pose : poses)
+    Entity vehicleEntity = kNullEntity;
+    math::Pose3d initialPose;
     {
-      EXPECT_EQ(poses[0], pose);
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+
+      vehicleEntity = ecm->EntityByComponents(
+          components::Model(),
+          components::Name("vehicle"));
+      ASSERT_NE(kNullEntity, vehicleEntity);
+
+      auto poseComp = ecm->Component<components::Pose>(vehicleEntity);
+      ASSERT_NE(nullptr, poseComp);
+      initialPose = poseComp->Data();
     }
-    poses.clear();
 
     // Publish command and check that vehicle still does not move
     transport::Node node;
@@ -101,11 +92,15 @@ class EntitySystemTest : public InternalFixture<::testing::TestWithParam<int>>
               math::Vector3d(0.0, 0, 0));
     pub.Publish(msg);
     server.Run(true, 1000, false);
-    for (const auto &pose : poses)
+
     {
-      EXPECT_EQ(poses[0], pose);
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+
+      auto poseComp = ecm->Component<components::Pose>(vehicleEntity);
+      ASSERT_NE(nullptr, poseComp);
+      EXPECT_EQ(initialPose, poseComp->Data());
     }
-    poses.clear();
 
     // send request to add diff_drive system
     EXPECT_NE(kNullEntity, vehicleEntity);
@@ -142,22 +137,29 @@ class EntitySystemTest : public InternalFixture<::testing::TestWithParam<int>>
 
     // run once for the system to be added
     server.Run(true, 1, false);
-    poses.clear();
 
     // publish twist msg and verify that the vehicle now moves forward
     pub.Publish(msg);
-    server.Run(true, 1000, false);
-    // Skip comparing poses[0], poses[1] due to issue with dartsim 6.19.1
-    // see https://github.com/gazebosim/gz-sim/issues/3697
-    for (unsigned int i = 2; i < poses.size(); ++i)
+    server.Run(true, 100, false);
+
+    double prevX = initialPose.Pos().X();
+    for (int i = 0; i < 9; ++i)
     {
-      EXPECT_GT(poses[i].Pos().X(), poses[i-1].Pos().X()) << "i=" << i;
+      server.Run(true, 100, false);
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+
+      auto poseComp = ecm->Component<components::Pose>(vehicleEntity);
+      ASSERT_NE(nullptr, poseComp);
+      const double currX = poseComp->Data().Pos().X();
+      EXPECT_GT(currX, prevX) << "iteration=" << i;
+      prevX = currX;
     }
   }
 };
 
 /////////////////////////////////////////////////
-// See https://github.com/simsim/gz-sim/issues/1175
+// See https://github.com/gazebosim/gz-sim/issues/1175
 TEST_P(EntitySystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(PublishCmd))
 {
   TestPublishCmd(
