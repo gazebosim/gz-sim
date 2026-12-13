@@ -32,7 +32,6 @@
 #include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 #define TOL 1e-4
@@ -69,31 +68,21 @@ TEST_F(ApplyJointForceTestFixture,
 
   const std::string jointName = "j1";
 
-  test::Relay testSystem;
-  std::vector<double> jointForceCmd;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto joint = _ecm.EntityByComponents(components::Joint(),
-                                             components::Name(jointName));
-        auto forceComp = _ecm.Component<components::JointForceCmd>(joint);
-        if (forceComp)
-        {
-          jointForceCmd.push_back(forceComp->Data()[0]);
-        }
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
   const std::size_t initIters = 10;
-  server.Run(true, initIters, false);
-  EXPECT_EQ(initIters, jointForceCmd.size());
-  for (const auto &jointForce : jointForceCmd)
+  for (std::size_t i = 0; i < initIters; ++i)
   {
-    EXPECT_NEAR(0, jointForce, TOL);
-  }
+    server.Run(true, 1, false);
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
 
-  jointForceCmd.clear();
+    auto joint = ecm->EntityByComponents(components::Joint(),
+                                         components::Name(jointName));
+    ASSERT_NE(kNullEntity, joint);
+    auto forceComp = ecm->Component<components::JointForceCmd>(joint);
+    ASSERT_NE(nullptr, forceComp);
+    ASSERT_FALSE(forceComp->Data().empty());
+    EXPECT_NEAR(0, forceComp->Data()[0], TOL);
+  }
 
   // Publish command and check that the joint force is set
   transport::Node node;
@@ -107,13 +96,24 @@ TEST_F(ApplyJointForceTestFixture,
   pub.Publish(msg);
   // Wait for the message to be published
   const std::size_t maxIters = 1000;
+  double latestJointForce = 0.0;
   for (std::size_t i = 0; i < maxIters; ++i)
   {
     server.Run(true, 1, false);
-    if (std::abs(jointForceCmd.back() - testJointForce) < 1e-6)
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+
+    auto joint = ecm->EntityByComponents(components::Joint(),
+                                         components::Name(jointName));
+    ASSERT_NE(kNullEntity, joint);
+    auto forceComp = ecm->Component<components::JointForceCmd>(joint);
+    ASSERT_NE(nullptr, forceComp);
+    ASSERT_FALSE(forceComp->Data().empty());
+    latestJointForce = forceComp->Data()[0];
+    if (std::abs(latestJointForce - testJointForce) < 1e-6)
     {
       break;
     }
   }
-  EXPECT_DOUBLE_EQ(jointForceCmd.back(), testJointForce);
+  EXPECT_DOUBLE_EQ(latestJointForce, testJointForce);
 }
