@@ -681,10 +681,11 @@ TEST_F(BreadcrumbsTest,
   deployB2.Publish(msgs::Empty());
 
   // Step until B2_0 is spawned, well before disable_physics_time elapses.
-  ASSERT_TRUE(test::StepUntil(*this->server, 500, [&]
+  for (int i = 0; i < 50 && !this->server->HasEntity("B2_0"); ++i)
   {
-    return this->server->HasEntity("B2_0");
-  }));
+    this->server->Run(true, 10, false);
+  }
+  ASSERT_TRUE(this->server->HasEntity("B2_0"));
 
   {
     auto ecm = this->server->EcmScope();
