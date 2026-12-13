@@ -39,6 +39,7 @@
 #include "gz/sim/components/Collision.hh"
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/JointVelocity.hh"
+#include "gz/sim/components/Link.hh"
 #include "gz/sim/components/SlipComplianceCmd.hh"
 #include "gz/sim/components/WheelSlipCmd.hh"
 #include "gz/sim/physics/Events.hh"
