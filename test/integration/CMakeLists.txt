@@ -92,6 +92,7 @@ set(tests
   swerve_drive_system.cc
   thruster.cc
   timeline_publisher.cc
+  rfid_reader.cc
   touch_plugin.cc
   tracked_vehicle_system.cc
   trajectory_follower_system.cc
