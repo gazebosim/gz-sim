@@ -43,6 +43,7 @@
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/World.hh"
 #include "gz/sim/Util.hh"
+#include "../../MeshInertiaCalculator.hh"
 
 using namespace gz;
 using namespace sim;
@@ -100,7 +101,8 @@ void Breadcrumbs::Configure(const Entity &_entity,
   // We can't load the model directly because it won't go through the SDF
   // validation process, so we first convert to text and call
   // Root::LoadSdfString
-  sdf::Errors errors = this->modelRoot.LoadSdfString(sdfElem->ToString(""));
+  sdf::Errors errors = this->modelRoot.LoadSdfString(
+      sdfElem->ToString(""), MeshInertiaParserConfig());
   if (!errors.empty())
   {
     for (const auto &e : errors)

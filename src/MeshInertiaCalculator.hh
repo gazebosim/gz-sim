@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <sdf/CustomInertiaCalcProperties.hh>
+#include <sdf/ParserConfig.hh>
 #include <sdf/Types.hh>
 
 #include <gz/sim/Export.hh>
@@ -132,6 +133,16 @@ namespace gz
           sdf::Errors& _errors,
           const sdf::CustomInertiaCalcProperties& _calculatorParams);
       };
+
+      /// \brief Copy the global parser config and register the mesh inertia
+      /// calculator, so auto inertials of mesh collisions are computed.
+      /// \return Parser config with the mesh inertia calculator registered.
+      inline sdf::ParserConfig MeshInertiaParserConfig()
+      {
+        auto config = sdf::ParserConfig::GlobalConfig();
+        config.RegisterCustomInertiaCalc(MeshInertiaCalculator{});
+        return config;
+      }
     }
   }
 }

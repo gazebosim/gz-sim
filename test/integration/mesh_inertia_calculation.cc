@@ -36,14 +36,20 @@
 #include <gz/common/Filesystem.hh>
 
 #include <gz/math/Inertial.hh>
+#include <gz/math/MassMatrix3.hh>
+#include <gz/math/Material.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/math/Matrix3.hh>
 #include <gz/math/Vector3.hh>
 
+#include <gz/msgs/boolean.pb.h>
+#include <gz/msgs/entity_factory.pb.h>
+#include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
 #include "test_config.hh"
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/Util.hh"
 
 using namespace gz;
 using namespace sim;
@@ -344,4 +350,57 @@ TEST(MeshInertiaCalculationTest,
       PROJECT_SOURCE_PATH, "test", "worlds", "mesh_inertia_calculation.sdf");
   loadSdfAndTest(sdfFilePath, cylinderColladaOptimizedMeshInertiaCalculation,
                  true);
+}
+
+//////////////////////////////////////////////////
+TEST(MeshInertiaCalculationTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(CreateMeshWithAutoInertia))
+{
+  const auto modelDir = common::joinPaths(
+      PROJECT_SOURCE_PATH, "test", "worlds", "models", "cylinder_dae");
+  const auto modelPath = common::joinPaths(modelDir, "model.sdf");
+  const auto modelSdf = test::readFileContents(modelPath);
+  ASSERT_TRUE(modelSdf.has_value());
+  common::setenv("GZ_SIM_RESOURCE_PATH", modelDir);
+  common::setenv("GZ_SIM_SYSTEM_PLUGIN_PATH",
+      common::joinPaths(PROJECT_BINARY_PATH, "lib"));
+
+  ServerConfig config;
+  config.SetSdfString(TestWorldSansPhysics::World());
+  Server server(config);
+  ASSERT_TRUE(server.Run(true, 1, false));
+
+  // Compare the mesh with a solid cylinder of the same density and dimensions.
+  math::MassMatrix3d expected;
+  ASSERT_TRUE(expected.SetFromCylinderZ(math::Material(1240.0), 2.0, 1.0));
+
+  transport::Node node;
+  for (bool fromString : {true, false})
+  {
+    msgs::EntityFactory req;
+    req.set_name(fromString ? "from_string" : "from_file");
+    SCOPED_TRACE(req.name());
+    if (fromString)
+      req.set_sdf(*modelSdf);
+    else
+      req.set_sdf_filename(modelPath);
+
+    msgs::Boolean res;
+    bool result;
+    ASSERT_TRUE(node.Request("/world/default/create", req, 5000, res, result));
+    ASSERT_TRUE(result);
+    ASSERT_TRUE(res.data());
+    ASSERT_TRUE(server.Run(true, 1, false));
+
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    Model model(ecm->EntityByComponents(
+        components::Model(), components::Name(req.name())));
+    ASSERT_TRUE(model.Valid(*ecm));
+    const auto *inertial = ecm->Component<components::Inertial>(
+        model.LinkByName(*ecm, "cylinder_dae"));
+    ASSERT_NE(nullptr, inertial);
+    EXPECT_NEAR(expected.Mass(), inertial->Data().MassMatrix().Mass(), 0.01);
+    EXPECT_TRUE(inertial->Data().Moi().Equal(expected.Moi(), 0.01));
+  }
 }
