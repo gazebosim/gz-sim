@@ -113,6 +113,11 @@ namespace gz
       /// sensor is due or a frame is requested with ForceRender. The
       /// callbacks are still called in every frame that is rendered.
       ///
+      /// Keep the count equal to the connections that the system has at that
+      /// moment, for example if it disconnects from one of those events. The
+      /// Sensors system only compares the totals, so counting connections that
+      /// don't exist can leave other systems without the frames they need.
+      ///
       /// The Sensors system emits this event in the simulation thread, on
       /// every iteration in which something is connected to the render
       /// events.

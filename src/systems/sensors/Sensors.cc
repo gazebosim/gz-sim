@@ -197,6 +197,10 @@ class gz::sim::systems::SensorsPrivate
   /// cleared when the render thread is woken up for it.
   public: std::atomic<bool> renderRequested { false };
 
+  /// \brief True if the user was warned about systems that count more
+  /// on-demand connections than there are.
+  public: bool onDemandCountWarned { false };
+
   /// \brief Thread that rendering will occur in
   public: std::thread renderThread;
 
@@ -867,6 +871,11 @@ void Sensors::Configure(const Entity &/*_id*/,
   this->dataPtr->forceRenderConn = _eventMgr.Connect<events::ForceRender>(
       std::bind(&SensorsPrivate::ForceRender, this->dataPtr.get()));
 
+  // The first Emit of an event adds it to the event manager, which is not
+  // thread safe. Do it now, before the render thread emits its own events.
+  unsigned int onDemandConnections = 0u;
+  _eventMgr.Emit<events::OnDemandRenderConnections>(onDemandConnections);
+
   // Kick off worker thread
   this->dataPtr->Run();
 }
@@ -998,7 +1007,20 @@ void Sensors::PostUpdate(const UpdateInfo &_info,
       this->dataPtr->eventManager->Emit<events::OnDemandRenderConnections>(
           onDemandConnections);
     }
-    const bool hasRenderConnections = renderConnections > onDemandConnections;
+    // If the count can't be right, render on every iteration so that no
+    // system misses the frames it needs.
+    const bool onDemandCountValid = onDemandConnections <= renderConnections;
+    if (!onDemandCountValid && !this->dataPtr->onDemandCountWarned)
+    {
+      gzwarn << "Systems count " << onDemandConnections << " on-demand "
+             << "connections to the render events, but there are only "
+             << renderConnections << ". Rendering on every iteration. Check "
+             << "the systems connected to events::OnDemandRenderConnections."
+             << std::endl;
+      this->dataPtr->onDemandCountWarned = true;
+    }
+    const bool hasRenderConnections =
+        !onDemandCountValid || renderConnections > onDemandConnections;
 
     // if nextUpdateTime is max, it probably means there are previously
     // no active sensors or sensors with connections.

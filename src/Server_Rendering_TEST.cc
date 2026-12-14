@@ -245,6 +245,24 @@ class FrameCounter:
   private: common::ConnectionPtr onDemandConn;
 };
 
+/// \brief Counts on-demand connections to the render events that it doesn't
+/// have.
+class WrongOnDemandCount:
+  public System,
+  public ISystemConfigure
+{
+  public: void Configure(const Entity &,
+      const std::shared_ptr<const sdf::Element> &,
+      EntityComponentManager &, EventManager &_eventMgr) override
+  {
+    this->onDemandConn =
+        _eventMgr.Connect<events::OnDemandRenderConnections>(
+        [](unsigned int &_count) { _count += 10u; });
+  }
+
+  private: common::ConnectionPtr onDemandConn;
+};
+
 /// \brief Server with the Sensors system on an empty world
 std::unique_ptr<sim::Server> emptyWorldWithSensors()
 {
@@ -337,4 +355,23 @@ TEST_F(ServerFixture,
 
   ASSERT_TRUE(server->Run(true, 100, false));
   EXPECT_EQ(before + 100u, settledFrames(*onDemand));
+}
+
+/////////////////////////////////////////////////
+// If systems count more on-demand connections than there are, every
+// connection gets a frame on every iteration.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(WrongOnDemandCountRendersEveryIteration))
+{
+  auto server = emptyWorldWithSensors();
+  auto counter = std::make_shared<FrameCounter>(false, 10u);
+  ASSERT_TRUE(server->AddSystem(counter).value_or(false));
+  ASSERT_TRUE(server->AddSystem(
+      std::make_shared<WrongOnDemandCount>()).value_or(false));
+
+  const uint64_t before = warmUp(*server, *counter);
+  ASSERT_GT(before, 0u) << "Rendering did not start";
+
+  ASSERT_TRUE(server->Run(true, 100, false));
+  EXPECT_EQ(before + 100u, settledFrames(*counter));
 }
