@@ -587,11 +587,21 @@ void OdometryPublisherPrivate::UpdateOdometry(
   }
 }
 
+//////////////////////////////////////////////////
+void OdometryPublisher::Reset(const UpdateInfo &/*_info*/,
+                              EntityComponentManager &/*_ecm*/)
+{
+  this->dataPtr->initialized = false;
+  this->dataPtr->lastUpdateTime = {};
+  this->dataPtr->lastUpdatePose = {};
+}
+
 GZ_ADD_PLUGIN(OdometryPublisher,
                     gz::sim::System,
                     OdometryPublisher::ISystemConfigure,
                     OdometryPublisher::ISystemPreUpdate,
-                    OdometryPublisher::ISystemPostUpdate)
+                    OdometryPublisher::ISystemPostUpdate,
+                    OdometryPublisher::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(OdometryPublisher,
                           "gz::sim::systems::OdometryPublisher")

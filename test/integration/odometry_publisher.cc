@@ -888,6 +888,56 @@ TEST_P(OdometryPublisherTest,
       "/model/vehicle_global_offset/odometry");
 }
 
+/////////////////////////////////////////////////
+TEST_P(OdometryPublisherTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetReinitializesOdometry))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(
+      std::string(PROJECT_SOURCE_PATH) + "/test/worlds/odometry_publisher.sdf");
+  Server server(serverConfig);
+
+  std::mutex mtx;
+  std::vector<msgs::Odometry> odomMsgs;
+  transport::Node node;
+  node.Subscribe("/model/vehicle/odometry",
+      std::function<void(const msgs::Odometry &)>(
+          [&](const msgs::Odometry &_msg)
+          {
+            std::lock_guard<std::mutex> lock(mtx);
+            odomMsgs.push_back(_msg);
+          }));
+
+  test::Relay velocityCmd;
+  velocityCmd.OnPreUpdate(
+      [](const sim::UpdateInfo &, sim::EntityComponentManager &_ecm)
+      {
+        auto en = _ecm.EntityByComponents(
+            components::Model(), components::Name("vehicle"));
+        if (en != kNullEntity &&
+            !_ecm.Component<components::LinearVelocityCmd>(en))
+        {
+          _ecm.CreateComponent(en,
+              components::LinearVelocityCmd(math::Vector3d(1.0, 0.0, 0.0)));
+        }
+      });
+  server.AddSystem(velocityCmd.systemPtr);
+
+  server.Run(true, 500, false);
+  {
+    std::lock_guard<std::mutex> lock(mtx);
+    ASSERT_FALSE(odomMsgs.empty());
+    odomMsgs.clear();
+  }
+
+  server.ResetAll();
+  server.Run(true, 500, false);
+
+  std::lock_guard<std::mutex> lock(mtx);
+  ASSERT_FALSE(odomMsgs.empty());
+  EXPECT_GE(odomMsgs.back().twist().linear().x(), 0.0);
+}
+
 // Run multiple times
 INSTANTIATE_TEST_SUITE_P(ServerRepeat, OdometryPublisherTest,
     ::testing::Range(1, 2));
