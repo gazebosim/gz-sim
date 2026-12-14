@@ -68,7 +68,11 @@ namespace systems
   /// this plugin automatically applies a Coriolis correction so that
   /// the Coriolis force uses the relative velocity v_r rather than
   /// the absolute velocity v. This correction is zero when there is
-  /// no current.
+  /// no current. It covers the Coriolis terms only: the added mass still
+  /// accelerates against the ground, so a small error remains for a body
+  /// that turns in a current. The plugin's own Coriolis force, from its
+  /// added mass parameters, is not applied to such a link, since the
+  /// physics engine already applies it.
   ///
   /// ## SNAME Naming Convention
   ///
@@ -165,8 +169,10 @@ namespace systems
   ///     multi-robot scenarios. [string, optional]
   ///
   /// Currents can also be loaded from data files via the
-  /// EnvironmentPreload system. If any `lookup_current_*` tag is
-  /// present, topic-based currents are ignored:
+  /// EnvironmentPreload system. The current read from the table at the
+  /// link is added to the topic current (or `<default_current>`), so a
+  /// data file can carry the mean field and the topic an offset or a
+  /// gust. An axis without a lookup tag counts as zero:
   ///   * `<lookup_current_x>` - CSV column for x current [string]
   ///   * `<lookup_current_y>` - CSV column for y current [string]
   ///   * `<lookup_current_z>` - CSV column for z current [string]

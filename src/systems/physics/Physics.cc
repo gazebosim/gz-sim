@@ -618,9 +618,15 @@ class gz::sim::systems::PhysicsPrivate
   public: using ExtraContactData = GCFeature::ExtraContactDataT<Policy>;
 
   /// \brief A contact is described by a contactPoint and the corresponding
-  /// extraContactData which we bundle in a pair data structure
-  public: using ContactData = std::pair<const WorldShapeType::ContactPoint *,
-                                const ExtraContactData *>;
+  /// extraContactData, plus whether this entry is indexed under collision2
+  /// (in which case normal and force, defined on collision1 by gz-physics,
+  /// must be negated).
+  public: struct ContactData
+  {
+    const WorldShapeType::ContactPoint *point{nullptr};
+    const ExtraContactData *extra{nullptr};
+    bool swapped{false};
+  };
   /// \brief Each contact object we get from gz-physics contains the EntityPtrs
   /// of the two colliding entities and other data about the contact such as the
   /// position and extra contact date (wrench, normal and penetration depth).
@@ -641,6 +647,11 @@ class gz::sim::systems::PhysicsPrivate
     auto mapIt = _map.begin();
     for (int i = 0; i < _msg.contact_size(); ++i, ++mapIt)
     {
+      if (_msg.contact(i).collision2().id() != mapIt->first)
+      {
+        return false;
+      }
+
       const auto &contactData = mapIt->second;
       if (_msg.contact(i).position_size() !=
           static_cast<int>(contactData.size()))
@@ -652,7 +663,7 @@ class gz::sim::systems::PhysicsPrivate
       {
         const auto &contact = contactData[j];
         auto pos1 = _msg.contact(i).position(j);
-        auto pos2 = contact.first->point;
+        auto pos2 = contact.point->point;
 
         if (!math::equal(pos1.x(), pos2.x(), 1e-6) ||
             !math::equal(pos1.y(), pos2.y(), 1e-6) ||
@@ -661,11 +672,13 @@ class gz::sim::systems::PhysicsPrivate
           return false;
         }
 
-        if(contact.second != nullptr)
+        if (contact.extra != nullptr)
         {
+          const double sign = contact.swapped ? -1.0 : 1.0;
+
           // Compare normals
           auto normal1 = _msg.contact(i).normal(j);
-          auto normal2 = contact.second->normal;
+          const auto normal2 = sign * contact.extra->normal;
           if (!math::equal(normal1.x(), normal2.x(), 1e-6) ||
               !math::equal(normal1.y(), normal2.y(), 1e-6) ||
               !math::equal(normal1.z(), normal2.z(), 1e-6))
@@ -674,7 +687,7 @@ class gz::sim::systems::PhysicsPrivate
           }
           // Compare body1 and body2 forces
           auto body1force1 = _msg.contact(i).wrench(j).body_1_wrench().force();
-          auto body1force2 = contact.second->force;
+          const auto body1force2 = sign * contact.extra->force;
           if (!math::equal(body1force1.x(), body1force2.x(), 1e-6) ||
               !math::equal(body1force1.y(), body1force2.y(), 1e-6) ||
               !math::equal(body1force1.z(), body1force2.z(), 1e-6))
@@ -683,10 +696,17 @@ class gz::sim::systems::PhysicsPrivate
           }
 
           auto body2force1 = _msg.contact(i).wrench(j).body_2_wrench().force();
-          auto body2force2 = -contact.second->force;
+          const auto body2force2 = -sign * contact.extra->force;
           if (!math::equal(body2force1.x(), body2force2.x(), 1e-6) ||
               !math::equal(body2force1.y(), body2force2.y(), 1e-6) ||
               !math::equal(body2force1.z(), body2force2.z(), 1e-6))
+          {
+            return false;
+          }
+
+          // Compare penetration depth
+          if (!math::equal(_msg.contact(i).depth(j), contact.extra->depth,
+                           1e-9))
           {
             return false;
           }
@@ -988,6 +1008,18 @@ class gz::sim::systems::PhysicsPrivate
   /// kinematic links are detected, from the `<kinematic><contacts><enabled>`
   /// parameter.
   public: bool kinematicContacts = true;
+
+  /// \brief Names written into contact messages, by collision entity, so
+  /// they aren't rebuilt from the entity tree on every step. Entries are
+  /// removed with their collision and cleared on reset.
+  public: std::unordered_map<Entity, std::string> contactCollisionNames;
+
+  /// \brief Name of a collision entity as written into contact messages.
+  /// \param[in] _collision Collision entity.
+  /// \param[in] _ecm Entity component manager.
+  /// \return The collision's scoped name without its top-level scope.
+  public: const std::string &ContactCollisionName(const Entity _collision,
+      const EntityComponentManager &_ecm);
 
   /// \brief Cached physics output, to reduce allocations / deallocations
   std::optional<physics::ForwardStep::Output> stepOutput{std::in_place};
@@ -2460,6 +2492,15 @@ void PhysicsPrivate::RemovePhysicsEntities(const EntityComponentManager &_ecm)
         return true;
       });
 
+  // Forget the contact names of removed collisions, so a reused entity id
+  // doesn't get a stale name.
+  _ecm.EachRemoved<components::Collision>(
+      [&](const Entity &_entity, const components::Collision *) -> bool
+      {
+        this->contactCollisionNames.erase(_entity);
+        return true;
+      });
+
   // Assume the world will not be erased
   // Only removing models is supported by gz-physics right now so we only
   // remove links, joints and collisions if they are children of the removed
@@ -3712,6 +3753,7 @@ void PhysicsPrivate::ResetPhysics(EntityComponentManager &_ecm)
   this->gravityEnabledCmdsToRemove.clear();
   this->kinematicCmdsToRemove.clear();
   this->collisionEnabledCmdsToRemove.clear();
+  this->contactCollisionNames.clear();
 
   this->RemovePhysicsEntities(_ecm);
   this->CreatePhysicsEntities(_ecm, false);
@@ -4828,6 +4870,19 @@ void PhysicsPrivate::UpdateSim(EntityComponentManager &_ecm,
 // TODO (azeey) Reduce size of function and remove the NOLINT above
 
 //////////////////////////////////////////////////
+const std::string &PhysicsPrivate::ContactCollisionName(
+    const Entity _collision, const EntityComponentManager &_ecm)
+{
+  auto it = this->contactCollisionNames.find(_collision);
+  if (it == this->contactCollisionNames.end())
+  {
+    it = this->contactCollisionNames.emplace(_collision,
+        removeParentScope(scopedName(_collision, _ecm, "::", 0), "::")).first;
+  }
+  return it->second;
+}
+
+//////////////////////////////////////////////////
 void PhysicsPrivate::UpdateCollisions(EntityComponentManager &_ecm)
 {
   GZ_PROFILE("PhysicsPrivate::UpdateCollisions");
@@ -4902,9 +4957,10 @@ void PhysicsPrivate::UpdateCollisions(EntityComponentManager &_ecm)
 
     if (coll1Entity != kNullEntity && coll2Entity != kNullEntity)
     {
-      ContactData data = std::make_pair(&contactPoint, extraContactData);
-      entityContactMap[coll1Entity][coll2Entity].push_back(data);
-      entityContactMap[coll2Entity][coll1Entity].push_back(data);
+      entityContactMap[coll1Entity][coll2Entity].push_back(
+          ContactData{&contactPoint, extraContactData, false});
+      entityContactMap[coll2Entity][coll1Entity].push_back(
+          ContactData{&contactPoint, extraContactData, true});
     }
   }
 
@@ -4958,42 +5014,44 @@ void PhysicsPrivate::UpdateCollisions(EntityComponentManager &_ecm)
           if (this->contactsEntityNames)
           {
             contactMsg->mutable_collision1()->set_name(
-              removeParentScope(scopedName(_collEntity1, _ecm, "::", 0), "::"));
+              this->ContactCollisionName(_collEntity1, _ecm));
             contactMsg->mutable_collision2()->set_name(
-              removeParentScope(scopedName(collEntity2, _ecm, "::", 0), "::"));
+              this->ContactCollisionName(collEntity2, _ecm));
           }
           for (const auto &contact : contactData)
           {
             auto *position = contactMsg->add_position();
-            position->set_x(contact.first->point.x());
-            position->set_y(contact.first->point.y());
-            position->set_z(contact.first->point.z());
+            position->set_x(contact.point->point.x());
+            position->set_y(contact.point->point.y());
+            position->set_z(contact.point->point.z());
 
             // Check if the extra contact data exists,
             // since not all physics engines support it.
             // Then, fill the msg with extra data.
-            if(contact.second != nullptr)
+            if (contact.extra != nullptr)
             {
+              const double sign = contact.swapped ? -1.0 : 1.0;
+
               auto *normal = contactMsg->add_normal();
-              normal->set_x(contact.second->normal.x());
-              normal->set_y(contact.second->normal.y());
-              normal->set_z(contact.second->normal.z());
+              normal->set_x(sign * contact.extra->normal.x());
+              normal->set_y(sign * contact.extra->normal.y());
+              normal->set_z(sign * contact.extra->normal.z());
 
               auto *wrench = contactMsg->add_wrench();
               auto *body1Wrench = wrench->mutable_body_1_wrench();
               auto *body1Force = body1Wrench->mutable_force();
-              body1Force->set_x(contact.second->force.x());
-              body1Force->set_y(contact.second->force.y());
-              body1Force->set_z(contact.second->force.z());
+              body1Force->set_x(sign * contact.extra->force.x());
+              body1Force->set_y(sign * contact.extra->force.y());
+              body1Force->set_z(sign * contact.extra->force.z());
 
               // The force on the second body is equal and opposite
               auto *body2Wrench = wrench->mutable_body_2_wrench();
               auto *body2Force = body2Wrench->mutable_force();
-              body2Force->set_x(-contact.second->force.x());
-              body2Force->set_y(-contact.second->force.y());
-              body2Force->set_z(-contact.second->force.z());
+              body2Force->set_x(-sign * contact.extra->force.x());
+              body2Force->set_y(-sign * contact.extra->force.y());
+              body2Force->set_z(-sign * contact.extra->force.z());
 
-              contactMsg->add_depth(contact.second->depth);
+              contactMsg->add_depth(contact.extra->depth);
             }
           }
         }
