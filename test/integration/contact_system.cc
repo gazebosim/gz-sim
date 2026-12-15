@@ -20,6 +20,13 @@
 #include <gz/msgs/contacts.pb.h>
 
 #include <cmath>
+<<<<<<< HEAD
+=======
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+>>>>>>> 5c5a40e (Fix contact system test thread safety (#4403))
 #include <thread>
 
 #include <gz/common/Console.hh>
@@ -37,6 +44,7 @@
 #include "plugins/MockSystem.hh"
 #include "../helpers/EnvTestFixture.hh"
 #include "../helpers/Relay.hh"
+#include "../helpers/Subscription.hh"
 #include "../helpers/Util.hh"
 
 using namespace gz;
@@ -121,61 +129,39 @@ TEST_F(ContactSystemTest,
   using namespace std::chrono_literals;
   server.SetUpdatePeriod(1ns);
 
-  std::mutex contactMutex;
-  std::vector<msgs::Contacts> contactMsgs;
-
-  auto contactCb = [&](const msgs::Contacts &_msg) -> void
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    contactMsgs.push_back(_msg);
-  };
-
   // subscribe to contacts topic
   transport::Node node;
-  // Have to create an lvalue here for Node::Subscribe to work.
-  auto callbackFunc = std::function<void(const msgs::Contacts &)>(contactCb);
-  node.Subscribe("/test_multiple_collisions", callbackFunc);
+  Subscription<msgs::Contacts> contactSub(
+      node, "/test_multiple_collisions", 1u);
 
   // Run server
   size_t iters = 1000;
   server.Run(true, iters, false);
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    ASSERT_GE(contactMsgs.size(), 1u);
-  }
+  ASSERT_TRUE(contactSub.WaitForStamp(1000ms));
 
   // "contact_model" has one contact sensor, but the sensor uses two collisions
   // as sensors. Therefore, once the "contact_model" model has fallen and has
   // stabilized, we expect that each collision will have 1 contact point.
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    const auto &lastContacts = contactMsgs.back();
-    EXPECT_EQ(4, lastContacts.contact_size());
+  const auto lastContacts = contactSub.Last();
+  EXPECT_EQ(4, lastContacts.contact_size());
 
-    for (const auto &contact : lastContacts.contact())
-    {
-      ASSERT_EQ(1, contact.position_size());
-      bool entityNameFound =
-        contact.collision1().name() ==
-        "contact_model::link::collision_sphere1" ||
-        contact.collision1().name() ==
-        "contact_model::link::collision_sphere2";
-      EXPECT_TRUE(entityNameFound);
-    }
+  for (const auto &contact : lastContacts.contact())
+  {
+    ASSERT_EQ(1, contact.position_size());
+    bool entityNameFound =
+      contact.collision1().name() ==
+      "contact_model::link::collision_sphere1" ||
+      contact.collision1().name() ==
+      "contact_model::link::collision_sphere2";
+    EXPECT_TRUE(entityNameFound);
   }
 
   // Remove the colliding boxes and check that contacts are no longer generated.
   server.RequestRemoveEntity("box1");
   server.RequestRemoveEntity("box2");
-  // Run once to remove entities
-  server.Run(true, 1, false);
-
-  contactMsgs.clear();
-  server.Run(true, 10, false);
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    EXPECT_EQ(0u, contactMsgs.size());
-  }
+  // Step 1001 removes bodies after Physics::Step; steps 1002..1011 emit none.
+  server.Run(true, 11, false);
+  EXPECT_FALSE(contactSub.WaitForStamp(1002ms, 100ms));
 }
 
 /////////////////////////////////////////////////
@@ -197,58 +183,36 @@ TEST_F(ContactSystemTest,
   using namespace std::chrono_literals;
   server.SetUpdatePeriod(1ns);
 
-  std::mutex contactMutex;
-  std::vector<msgs::Contacts> contactMsgs;
-
-  auto contactCb = [&](const msgs::Contacts &_msg) -> void
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    contactMsgs.push_back(_msg);
-  };
-
   // subscribe to contacts topic
   transport::Node node;
-  // Have to create an lvalue here for Node::Subscribe to work.
-  auto callbackFunc = std::function<void(const msgs::Contacts &)>(contactCb);
-  node.Subscribe("/test_multiple_collisions", callbackFunc);
+  Subscription<msgs::Contacts> contactSub(
+      node, "/test_multiple_collisions", 1u);
 
   // Run server
   size_t iters = 1000;
   server.Run(true, iters, false);
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    ASSERT_GE(contactMsgs.size(), 1u);
-  }
+  ASSERT_TRUE(contactSub.WaitForStamp(1000ms));
 
   // "contact_model" has one contact sensor, but the sensor uses two collisions
   // as sensors. Therefore, once the "contact_model" model has fallen and has
   // stabilized, we expect that each collision will have 1 contact point.
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    const auto &lastContacts = contactMsgs.back();
-    EXPECT_EQ(4, lastContacts.contact_size());
+  const auto lastContacts = contactSub.Last();
+  EXPECT_EQ(4, lastContacts.contact_size());
 
-    for (const auto &contact : lastContacts.contact())
-    {
-      ASSERT_EQ(1, contact.position_size());
-      bool entityNameEmpty =
-        contact.collision1().name().empty();
-      EXPECT_TRUE(entityNameEmpty);
-    }
+  for (const auto &contact : lastContacts.contact())
+  {
+    ASSERT_EQ(1, contact.position_size());
+    bool entityNameEmpty =
+      contact.collision1().name().empty();
+    EXPECT_TRUE(entityNameEmpty);
   }
 
   // Remove the colliding boxes and check that contacts are no longer generated.
   server.RequestRemoveEntity("box1");
   server.RequestRemoveEntity("box2");
-  // Run once to remove entities
-  server.Run(true, 1, false);
-
-  contactMsgs.clear();
-  server.Run(true, 10, false);
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    EXPECT_EQ(0u, contactMsgs.size());
-  }
+  // Step 1001 removes bodies after Physics::Step; steps 1002..1011 emit none.
+  server.Run(true, 11, false);
+  EXPECT_FALSE(contactSub.WaitForStamp(1002ms, 100ms));
 }
 
 /////////////////////////////////////////////////
@@ -270,68 +234,46 @@ TEST_F(ContactSystemTest,
   using namespace std::chrono_literals;
   server.SetUpdatePeriod(1ns);
 
-  std::mutex contactMutex;
-  std::vector<msgs::Contacts> contactMsgs;
-
-  auto contactCb = [&](const msgs::Contacts &_msg) -> void
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    contactMsgs.push_back(_msg);
-  };
-
   // subscribe to contacts topic
   transport::Node node;
-  // Have to create an lvalue here for Node::Subscribe to work.
-  auto callbackFunc = std::function<void(const msgs::Contacts &)>(contactCb);
-  node.Subscribe("/test_multiple_collisions", callbackFunc);
+  Subscription<msgs::Contacts> contactSub(
+      node, "/test_multiple_collisions", 1u);
 
   // Run server
   size_t iters = 1000;
   server.Run(true, iters, false);
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    ASSERT_GE(contactMsgs.size(), 1u);
-  }
+  ASSERT_TRUE(contactSub.WaitForStamp(1000ms));
 
   // "contact_model" has one contact sensor, but the sensor uses two collisions
   // as sensors. Therefore, once the "contact_model" model has fallen and has
   // stabilized, we expect that each collision will have 1 contact point.
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    const auto &lastContacts = contactMsgs.back();
-    EXPECT_EQ(4, lastContacts.contact_size());
+  const auto lastContacts = contactSub.Last();
+  EXPECT_EQ(4, lastContacts.contact_size());
 
-    // It is easy to determine the contact points because the sphere falls and
-    // rests on the edges of the boxes. The position of the boxes is symmetric
-    // about the centers of the spheres, thus, the points of contact in each
-    // axis only differ by their signs
-    for (const auto &contact : lastContacts.contact())
-    {
-      ASSERT_EQ(1, contact.position_size());
-      EXPECT_NEAR(0.25, std::abs(contact.position(0).x()), 5e-2);
-      EXPECT_NEAR(1, std::abs(contact.position(0).y()), 5e-2);
-      EXPECT_NEAR(1, contact.position(0).z(), 5e-2);
-      bool entityNameFound =
-        contact.collision1().name() ==
-        "contact_model::link::collision_sphere1" ||
-        contact.collision1().name() ==
-        "contact_model::link::collision_sphere2";
-      EXPECT_TRUE(entityNameFound);
-    }
+  // It is easy to determine the contact points because the sphere falls and
+  // rests on the edges of the boxes. The position of the boxes is symmetric
+  // about the centers of the spheres, thus, the points of contact in each
+  // axis only differ by their signs
+  for (const auto &contact : lastContacts.contact())
+  {
+    ASSERT_EQ(1, contact.position_size());
+    EXPECT_NEAR(0.25, std::abs(contact.position(0).x()), 5e-2);
+    EXPECT_NEAR(1, std::abs(contact.position(0).y()), 5e-2);
+    EXPECT_NEAR(1, contact.position(0).z(), 5e-2);
+    bool entityNameFound =
+      contact.collision1().name() ==
+      "contact_model::link::collision_sphere1" ||
+      contact.collision1().name() ==
+      "contact_model::link::collision_sphere2";
+    EXPECT_TRUE(entityNameFound);
   }
 
   // Remove the colliding boxes and check that contacts are no longer generated.
   server.RequestRemoveEntity("box1");
   server.RequestRemoveEntity("box2");
-  // Run once to remove entities
-  server.Run(true, 1, false);
-
-  contactMsgs.clear();
-  server.Run(true, 10, false);
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    EXPECT_EQ(0u, contactMsgs.size());
-  }
+  // Step 1001 removes bodies after Physics::Step; steps 1002..1011 emit none.
+  server.Run(true, 11, false);
+  EXPECT_FALSE(contactSub.WaitForStamp(1002ms, 100ms));
 }
 
 /////////////////////////////////////////////////
@@ -396,34 +338,19 @@ TEST_F(ContactSystemTest,
   using namespace std::chrono_literals;
   server.SetUpdatePeriod(1ns);
 
-  std::mutex contactMutex;
-  std::vector<msgs::Contacts> contactMsgs;
-  std::vector<msgs::Contacts> groundContactMsgs;
-
-  auto contactCb = [&](const msgs::Contacts &_msg) -> void
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    contactMsgs.push_back(_msg);
-  };
-  auto groundContactCb = [&](const msgs::Contacts &_msg) -> void
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    groundContactMsgs.push_back(_msg);
-  };
-
   // subscribe to contacts topics on both colliding bodies
   transport::Node node;
-  // Have to create an lvalue here for Node::Subscribe to work.
-  auto callbackFunc = std::function<void(const msgs::Contacts &)>(contactCb);
-  node.Subscribe("/test_extra_collision_data", callbackFunc);
-  auto groundCallbackFunc =
-      std::function<void(const msgs::Contacts &)>(groundContactCb);
-  node.Subscribe("/test_extra_collision_data_ground", groundCallbackFunc);
+  Subscription<msgs::Contacts> contactSub(
+      node, "/test_extra_collision_data", 1u);
+  Subscription<msgs::Contacts> groundContactSub(
+      node, "/test_extra_collision_data_ground", 1u);
 
   // Run server for 10 iters to ensure
   // contact solver has converged
   size_t iters = 10;
   server.Run(true, iters, false);
+  ASSERT_TRUE(contactSub.WaitForStamp(10ms));
+  ASSERT_TRUE(groundContactSub.WaitForStamp(10ms));
 
   auto checkContacts = [](const msgs::Contacts &_contacts,
                           double _expectedForceZ,
@@ -475,22 +402,16 @@ TEST_F(ContactSystemTest,
     }
   };
 
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    ASSERT_GE(contactMsgs.size(), 1u);
-    ASSERT_GE(groundContactMsgs.size(), 1u);
+  const auto sphereContacts = contactSub.Last();
+  const auto groundContacts = groundContactSub.Last();
 
-    const auto &sphereContacts = contactMsgs.back();
-    const auto &groundContacts = groundContactMsgs.back();
+  checkContacts(sphereContacts, 9.81, 1.0);
+  checkContacts(groundContacts, -9.81, -1.0);
 
-    checkContacts(sphereContacts, 9.81, 1.0);
-    checkContacts(groundContacts, -9.81, -1.0);
-
-    EXPECT_EQ(sphereContacts.contact(0).collision1().id(),
-              groundContacts.contact(0).collision2().id());
-    EXPECT_EQ(sphereContacts.contact(0).collision2().id(),
-              groundContacts.contact(0).collision1().id());
-  }
+  EXPECT_EQ(sphereContacts.contact(0).collision1().id(),
+            groundContacts.contact(0).collision2().id());
+  EXPECT_EQ(sphereContacts.contact(0).collision2().id(),
+            groundContacts.contact(0).collision1().id());
 }
 
 TEST_F(ContactSystemTest,
@@ -504,40 +425,26 @@ TEST_F(ContactSystemTest,
 
   Server server(serverConfig);
 
-  std::mutex contactMutex;
-  std::vector<msgs::Contacts> contactMsgs;
-
-  auto contactCb = [&](const msgs::Contacts &_msg) -> void
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    contactMsgs.push_back(_msg);
-  };
+  using namespace std::chrono_literals;
 
   // subscribe to contacts topic
   transport::Node node;
-  // Have to create an lvalue here for Node::Subscribe to work.
-  auto callbackFunc = std::function<void(const msgs::Contacts &)>(contactCb);
-  node.Subscribe("/test_multiple_collisions", callbackFunc);
+  Subscription<msgs::Contacts> contactSub(
+      node, "/test_multiple_collisions", 1u);
 
   // Run server for a few iterations before removing sensor
   server.Run(true, 1000, false);
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    EXPECT_GE(contactMsgs.size(), 1u);
-  }
+  ASSERT_TRUE(contactSub.WaitForStamp(1000ms));
 
   // Remove the contact sensor and check that contacts are no longer generated.
   server.RequestRemoveEntity("sensor_contact");
-  // Run once to remove entities
+  // Run once to remove entities (step 1001; Contact removes sensors after
+  // Publish)
   server.Run(true, 1, false);
 
   auto sensorEntity = server.EntityByName("sensor_contact");
   EXPECT_EQ(std::nullopt, sensorEntity);
 
-  contactMsgs.clear();
   server.Run(true, 10, false);
-  {
-    std::lock_guard<std::mutex> lock(contactMutex);
-    EXPECT_EQ(0u, contactMsgs.size());
-  }
+  EXPECT_FALSE(contactSub.WaitForStamp(1002ms, 100ms));
 }
