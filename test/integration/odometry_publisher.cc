@@ -908,17 +908,22 @@ TEST_P(OdometryPublisherTest,
             odomMsgs.push_back(_msg);
           }));
 
+  bool drive{true};
   test::Relay velocityCmd;
   velocityCmd.OnPreUpdate(
-      [](const sim::UpdateInfo &, sim::EntityComponentManager &_ecm)
+      [&](const sim::UpdateInfo &, sim::EntityComponentManager &_ecm)
       {
         auto en = _ecm.EntityByComponents(
             components::Model(), components::Name("vehicle"));
-        if (en != kNullEntity &&
-            !_ecm.Component<components::LinearVelocityCmd>(en))
+        if (en != kNullEntity)
         {
-          _ecm.CreateComponent(en,
-              components::LinearVelocityCmd(math::Vector3d(1.0, 0.0, 0.0)));
+          math::Vector3d cmd = drive ? math::Vector3d(1.0, 0.0, 0.0)
+                                     : math::Vector3d::Zero;
+          auto comp = _ecm.Component<components::LinearVelocityCmd>(en);
+          if (!comp)
+            _ecm.CreateComponent(en, components::LinearVelocityCmd(cmd));
+          else
+            comp->Data() = cmd;
         }
       });
   server.AddSystem(velocityCmd.systemPtr);
@@ -927,15 +932,17 @@ TEST_P(OdometryPublisherTest,
   {
     std::lock_guard<std::mutex> lock(mtx);
     ASSERT_FALSE(odomMsgs.empty());
+    EXPECT_GT(odomMsgs.back().twist().linear().x(), 0.5);
     odomMsgs.clear();
   }
 
+  drive = false;
   server.ResetAll();
   server.Run(true, 500, false);
 
   std::lock_guard<std::mutex> lock(mtx);
   ASSERT_FALSE(odomMsgs.empty());
-  EXPECT_GE(odomMsgs.back().twist().linear().x(), 0.0);
+  EXPECT_NEAR(odomMsgs.front().twist().linear().x(), 0.0, 0.05);
 }
 
 // Run multiple times

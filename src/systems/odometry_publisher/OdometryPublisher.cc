@@ -594,6 +594,13 @@ void OdometryPublisher::Reset(const UpdateInfo &/*_info*/,
   this->dataPtr->initialized = false;
   this->dataPtr->lastUpdateTime = {};
   this->dataPtr->lastUpdatePose = {};
+  this->dataPtr->lastOdomPubTime = std::chrono::steady_clock::duration::zero();
+  std::get<0>(this->dataPtr->linearMean).Clear();
+  std::get<1>(this->dataPtr->linearMean).Clear();
+  std::get<2>(this->dataPtr->linearMean).Clear();
+  std::get<0>(this->dataPtr->angularMean).Clear();
+  std::get<1>(this->dataPtr->angularMean).Clear();
+  std::get<2>(this->dataPtr->angularMean).Clear();
 }
 
 GZ_ADD_PLUGIN(OdometryPublisher,
