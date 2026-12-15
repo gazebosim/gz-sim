@@ -83,6 +83,15 @@ gz_build_tests(TYPE UNIT
     GZ_IP=127.0.0.1
 )
 
+if(TARGET UNIT_Gui_TEST)
+  find_package(Qt6 REQUIRED COMPONENTS Test)
+  target_link_libraries(UNIT_Gui_TEST Qt6::Test)
+  add_dependencies(UNIT_Gui_TEST EntityContextMenu)
+  # The offscreen Qt platform disables hover effects by default.
+  set_property(TEST UNIT_Gui_TEST APPEND PROPERTY ENVIRONMENT
+    "QT_QUICK_CONTROLS_HOVER_ENABLED=1")
+endif()
+
 if(TARGET UNIT_Gui_clean_exit_TEST)
   set_tests_properties(UNIT_Gui_clean_exit_TEST PROPERTIES TIMEOUT 300)
 endif()
