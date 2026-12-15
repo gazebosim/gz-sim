@@ -113,9 +113,9 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <box>
-              <size>0.1 0.1 0.1</size>
-            </box>
+            <mesh>
+              <uri>https://fuel.gazebosim.org/1.0/jrivero/models/Sensor%20housings/1/files/meshes/sensor_unit.glb</uri>
+            </mesh>
           </geometry>
         </visual>
         <!-- Here's our custom sensor -->
