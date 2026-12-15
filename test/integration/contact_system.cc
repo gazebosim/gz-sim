@@ -20,13 +20,10 @@
 #include <gz/msgs/contacts.pb.h>
 
 #include <cmath>
-<<<<<<< HEAD
-=======
 #include <map>
 #include <mutex>
 #include <string>
 #include <vector>
->>>>>>> 5c5a40e (Fix contact system test thread safety (#4403))
 #include <thread>
 
 #include <gz/common/Console.hh>
