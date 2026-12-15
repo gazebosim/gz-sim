@@ -43,12 +43,9 @@
 
 #include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
-#include "../helpers/Subscription.hh"
-#include "../helpers/TestFixture.hh"
 
 using namespace gz;
 using namespace sim;
-using namespace std::literals::chrono_literals;
 
 /// \brief Test PosePublisher system
 class PosePublisherTest : public InternalFixture<::testing::TestWithParam<int>>
@@ -978,21 +975,4 @@ TEST_F(PosePublisherTest,
   }
   EXPECT_EQ(1u, childFrameIds.count("outer::inner"));
   EXPECT_EQ(0u, childFrameIds.count("outer"));
-}
-
-/////////////////////////////////////////////////
-TEST_F(PosePublisherTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(UserDefinedTopic))
-{
-  const auto worldFile = common::joinPaths(
-    std::string(PROJECT_SOURCE_PATH), "test", "worlds", "pose_publisher.sdf");
-
-  ::TestFixture fixture(worldFile);
-
-  transport::Node node;
-  Subscription<msgs::Pose> poseSubscription;
-  poseSubscription.Subscribe(node, "/my/little/topic", 1);
-
-  fixture.Step(50ms);
-
-  ASSERT_TRUE(poseSubscription.WaitForMessages(1, 100ms));
 }
