@@ -14,6 +14,7 @@ jobs:
   test:
     uses: bazel-contrib/.github/.github/workflows/bazel.yaml@v7.7.0
     with:
+<<<<<<< HEAD
       # Note: Specifying bazel_versions overrides the default fallback behavior
       # (which would otherwise test .bazelversion and 8.0.0). All desired versions
       # (including the one in .bazelversion) must be listed here explicitly.
@@ -22,6 +23,10 @@ jobs:
           "8.x",
           "9.x"
         ]
+=======
+      # Make sure to keep in sync with version in root's .bazelversion
+      bazel_versions: '["9.2.0"]'
+>>>>>>> 121f478 (Update bazel version and mac support (#4404))
       folders: |
         [
           "."

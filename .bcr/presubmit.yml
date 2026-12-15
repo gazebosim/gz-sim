@@ -7,7 +7,10 @@ matrix:
   # - macos_arm64
   bazel:
   - 8.x
+<<<<<<< HEAD
   - 7.x
+=======
+>>>>>>> 121f478 (Update bazel version and mac support (#4404))
 tasks:
   verify_targets:
     name: Verify build targets

@@ -3,6 +3,9 @@ module(
     compatibility_level = 9,
 )
 
+# Must be declared before rules_cc so apple_support's Xcode/CLT C++ toolchain
+# registers first on macOS (allowing rules_rs to skip its hermetic macOS SDK).
+bazel_dep(name = "apple_support", version = "1.24.5")
 bazel_dep(name = "bazel_skylib", version = "1.7.1")
 bazel_dep(name = "buildifier_prebuilt", version = "8.2.1")
 bazel_dep(name = "eigen", version = "3.4.0.bcr.3")
@@ -11,10 +14,6 @@ bazel_dep(name = "protobuf", version = "30.1", repo_name = "com_google_protobuf"
 bazel_dep(name = "rules_cc", version = "0.2.0")
 bazel_dep(name = "rules_license", version = "1.0.0")
 bazel_dep(name = "rules_proto", version = "7.1.0")
-
-# Expose @rules_rust for the macOS SDKROOT flag in .bazelrc.
-bazel_dep(name = "rules_rs", version = "0.0.109", dev_dependency = True)
-
 bazel_dep(name = "tinyxml2", version = "10.0.0")
 
 # Gazebo Dependencies
@@ -31,5 +30,75 @@ bazel_dep(name = "gz-transport", version = "15.1.0")
 bazel_dep(name = "gz-utils", version = "4.0.0.bcr.1")
 bazel_dep(name = "sdformat", version = "16.1.0")
 
+<<<<<<< HEAD
 rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust", dev_dependency = True)
 use_repo(rules_rust, "rules_rust")
+=======
+# Override Gz deps to be pulled from the `main` branches so that CI uses deps
+# from HEAD on `main`.
+archive_override(
+    module_name = "gz-common",
+    strip_prefix = "gz-common-main",
+    urls = ["https://github.com/gazebosim/gz-common/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-fuel-tools",
+    strip_prefix = "gz-fuel-tools-main",
+    urls = ["https://github.com/gazebosim/gz-fuel-tools/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-math",
+    strip_prefix = "gz-math-main",
+    urls = ["https://github.com/gazebosim/gz-math/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-msgs",
+    strip_prefix = "gz-msgs-main",
+    urls = ["https://github.com/gazebosim/gz-msgs/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-physics",
+    strip_prefix = "gz-physics-main",
+    urls = ["https://github.com/gazebosim/gz-physics/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-plugin",
+    strip_prefix = "gz-plugin-main",
+    urls = ["https://github.com/gazebosim/gz-plugin/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-rendering",
+    strip_prefix = "gz-rendering-main",
+    urls = ["https://github.com/gazebosim/gz-rendering/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-sensors",
+    strip_prefix = "gz-sensors-main",
+    urls = ["https://github.com/gazebosim/gz-sensors/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-transport",
+    strip_prefix = "gz-transport-main",
+    urls = ["https://github.com/gazebosim/gz-transport/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "gz-utils",
+    strip_prefix = "gz-utils-main",
+    urls = ["https://github.com/gazebosim/gz-utils/archive/refs/heads/main.tar.gz"],
+)
+
+archive_override(
+    module_name = "sdformat",
+    strip_prefix = "sdformat-main",
+    urls = ["https://github.com/gazebosim/sdformat/archive/refs/heads/main.tar.gz"],
+)
+>>>>>>> 121f478 (Update bazel version and mac support (#4404))
