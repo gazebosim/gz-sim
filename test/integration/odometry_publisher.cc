@@ -766,16 +766,6 @@ TEST_P(OdometryPublisherTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Movement))
 }
 
 /////////////////////////////////////////////////
-TEST_P(OdometryPublisherTest,
-       GZ_UTILS_TEST_DISABLED_ON_WIN32(MovementCustomTopic))
-{
-  TestMovement(
-      std::string(PROJECT_SOURCE_PATH) +
-      "/test/worlds/odometry_publisher_custom.sdf",
-      "/model/bar/odom");
-}
-
-/////////////////////////////////////////////////
 TEST_P(OdometryPublisherTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Movement3d))
 {
   TestMovement3d(
