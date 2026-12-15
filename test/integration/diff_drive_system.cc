@@ -785,7 +785,7 @@ std::string worldWithElement(const std::string &_elem)
   return sdf;
 }
 
-/// \brief Wait for connection, publish twist command, and allow delivery.
+/// \brief Wait for connection, and publish a twist command.
 /// \param[in] _pub Command velocity publisher.
 /// \param[in] _x Target linear x velocity in m/s.
 /// \param[in] _wz Target angular z velocity in rad/s.
@@ -805,17 +805,38 @@ bool sendCmd(transport::Node::Publisher &_pub, double _x,
   msg.mutable_linear()->set_x(_x);
   msg.mutable_angular()->set_z(_wz);
   _pub.Publish(msg);
-  std::this_thread::sleep_for(std::chrono::milliseconds(200));
   return true;
 }
 
-/// \brief Step the simulation and wait briefly for queued odometry messages.
+/// \brief Step the simulation and wait for the odometry it produces.
 /// \param[in] _server Simulation server instance.
+/// \param[in] _rec Odometry recorder.
 /// \param[in] _steps Number of simulation iterations to run.
-void advance(Server &_server, size_t _steps)
+void advance(Server &_server, OdomRecorder &_rec, size_t _steps)
 {
   _server.Run(true, _steps, false);
-  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  // 1 ms step, 50 Hz odometry: one message every 20 iterations.
+  ASSERT_TRUE(_rec.odom.WaitForMessages(
+      *_server.IterationCount() / 20, std::chrono::seconds(10)));
+}
+
+/// \brief Send a command and step until odometry shows the vehicle moving.
+/// \param[in] _server Simulation server instance.
+/// \param[in] _rec Odometry recorder.
+/// \param[in] _pub Command velocity publisher.
+/// \param[in] _x Target linear x velocity in m/s.
+/// \param[in] _wz Target angular z velocity in rad/s.
+void startMoving(Server &_server, OdomRecorder &_rec,
+    transport::Node::Publisher &_pub, double _x, double _wz = 0.0)
+{
+  ASSERT_TRUE(sendCmd(_pub, _x, _wz));
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  do
+  {
+    ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+    ASSERT_NO_FATAL_FAILURE(advance(_server, _rec, 20));
+  } while (_rec.Samples().back().vx <= 0.01);
 }
 
 /// \brief Get the last recorded linear velocity at or before a given time.
@@ -849,22 +870,28 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
   transport::Node node;
   auto pub = node.Advertise<msgs::Twist>("/model/vehicle/cmd_vel");
 
-  advance(server, 100);
-  ASSERT_TRUE(sendCmd(pub, 0.5, 0.2));
-  advance(server, 3000);
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 100));
+  ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.5, 0.2));
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 3000));
 
   const std::vector<OdomSample> samples = rec.Samples();
   ASSERT_GT(samples.size(), 100u);
 
-  EXPECT_NEAR(0.5, velAt(samples, 0.9), 0.05);
+  // Measure from the first moving sample, not from absolute sim time.
+  const auto start = std::find_if(samples.begin(), samples.end(),
+      [](const OdomSample &_o) { return _o.vx > 0.01; });
+  ASSERT_NE(samples.end(), start);
+  const double t0 = start->t;
 
-  const double mid = velAt(samples, 1.35);
+  EXPECT_NEAR(0.5, velAt(samples, t0 + 0.8), 0.05);
+
+  const double mid = velAt(samples, t0 + 1.25);
   EXPECT_GT(mid, 0.1);
   EXPECT_LT(mid, 0.4);
 
   for (size_t i = 1; i < samples.size(); ++i)
   {
-    if (samples[i].t < 0.9 || samples[i].t > 2.0)
+    if (samples[i].t < t0 + 0.8 || samples[i].t > t0 + 1.9)
     {
       continue;
     }
@@ -875,7 +902,7 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
 
   for (const auto &s : samples)
   {
-    if (s.t > 2.0)
+    if (s.t > t0 + 1.7)
     {
       EXPECT_NEAR(0.0, s.vx, 0.02) << "t=" << s.t;
     }
@@ -884,11 +911,11 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
   double maxWz = 0;
   for (const auto &s : samples)
   {
-    if (s.t < 1.0)
+    if (s.t < t0 + 0.9)
     {
       maxWz = std::max(maxWz, std::abs(s.wz));
     }
-    if (s.t > 2.0)
+    if (s.t > t0 + 1.7)
     {
       EXPECT_NEAR(0.0, s.wz, 0.02) << "t=" << s.t;
     }
@@ -896,9 +923,9 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
   // The angular command must really have been applied before the timeout.
   EXPECT_GT(maxWz, 0.1);
 
-  ASSERT_TRUE(sendCmd(pub, 0.5));
-  advance(server, 700);
-  EXPECT_NEAR(0.5, velAt(rec.Samples(), 3.75), 0.05);
+  ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.5));
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 700));
+  EXPECT_NEAR(0.5, rec.Samples().back().vx, 0.05);
 }
 
 /////////////////////////////////////////////////
@@ -917,10 +944,10 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(NoCommandAge))
     transport::Node node;
     auto pub = node.Advertise<msgs::Twist>("/model/vehicle/cmd_vel");
 
-    advance(server, 100);
-    ASSERT_TRUE(sendCmd(pub, 0.5));
-    advance(server, 3000);
-    EXPECT_NEAR(0.5, velAt(rec.Samples(), 3.0), 0.05) << elem;
+    ASSERT_NO_FATAL_FAILURE(advance(server, rec, 100));
+    ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.5));
+    ASSERT_NO_FATAL_FAILURE(advance(server, rec, 3000));
+    EXPECT_NEAR(0.5, rec.Samples().back().vx, 0.05) << elem;
   }
 }
 

@@ -358,7 +358,7 @@ void DiffDrive::Configure(const Entity &_entity,
     }
     else
     {
-      gzdbg << "DiffDrive <max_command_age> <= 0, command timeout disabled."
+      gzwarn << "DiffDrive <max_command_age> <= 0, command timeout disabled."
             << std::endl;
     }
   }

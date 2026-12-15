@@ -56,12 +56,12 @@ namespace systems
   /// element is optional, and the default value is 50Hz.
   ///
   /// - `<max_command_age>`: Maximum age, in seconds of simulation time, of the
-  /// last velocity command. Once exceeded, the target velocity is set to zero
-  /// before the speed limiters, so the vehicle decelerates within its
-  /// configured acceleration and jerk limits. This element is optional; if
-  /// omitted or set to a value <= 0, commands do not time out. Unlike
-  /// `TrackController`, where a value of 0 causes commands to time out
-  /// immediately, a value of 0 disables the timeout in `DiffDrive`.
+  /// last velocity command, counted from the first unpaused step after it
+  /// arrives. Once exceeded, the target velocity is set to zero before the
+  /// speed limiters, so the vehicle decelerates within its configured
+  /// acceleration and jerk limits (or stops at once if none are set). This
+  /// element is optional; if omitted or set to a value <= 0, commands do not
+  /// time out. Note that `TrackController` treats values <= 0 differently.
   ///
   /// - `<topic>`: Custom topic that this system will subscribe to in order to
   /// receive command velocity messages. This element is optional, and the
