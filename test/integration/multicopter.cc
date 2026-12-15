@@ -20,7 +20,6 @@
 
 #include <array>
 #include <cmath>
-#include <optional>
 
 #include <gz/msgs/actuators.pb.h>
 #include <gz/msgs/double.pb.h>
@@ -41,12 +40,11 @@
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Pose.hh"
 
+#include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/Model.hh"
 #include "gz/sim/Server.hh"
-#include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 #include "../helpers/Subscription.hh"
 
@@ -80,68 +78,60 @@ TEST_F(MulticopterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(CommandedMotorSpeed))
   // Start server
   auto server = this->StartServer("/test/worlds/quadcopter.sdf");
 
-  test::Relay testSystem;
   transport::Node node;
   auto cmdMotorSpeed =
       node.Advertise<msgs::Actuators>("/X3/gazebo/command/motor_speed");
 
   const std::size_t iterTestStart{100};
   const std::size_t nIters{500};
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &_info, EntityComponentManager &_ecm)
-      {
-        // Create components, if the don't exist, on the first iteration
-        if (_info.iterations == 1)
-        {
-          for (const auto &e : _ecm.EntitiesByComponents(components::Joint()))
-          {
-            if (!_ecm.Component<components::JointVelocity>(e))
-            {
-              _ecm.CreateComponent(e, components::JointVelocity());
-            }
-          }
-        }
-      });
 
-  testSystem.OnPostUpdate(
-      [&](const UpdateInfo &_info,
-          const EntityComponentManager &_ecm)
+  {
+    auto ecm = server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    for (const auto &e : ecm->EntitiesByComponents(components::Joint()))
+    {
+      if (!ecm->Component<components::JointVelocity>(e))
       {
-        // Command a motor speed
-        // After nIters iterations, check angular velocity of each of the rotors
-        const double cmdSpeed{100};
-        if (_info.iterations == iterTestStart)
-        {
-          msgs::Actuators msg;
+        ecm->CreateComponent(e, components::JointVelocity());
+      }
+    }
+  }
+
+  server->Run(true, iterTestStart, false);
+
+  // Command a motor speed
+  // After nIters iterations, check angular velocity of each of the rotors
+  const double cmdSpeed{100};
+  {
+    msgs::Actuators msg;
 #if GOOGLE_PROTOBUF_VERSION >= 7035000
-          msg.mutable_velocity()->resize(4, cmdSpeed);
+    msg.mutable_velocity()->resize(4, cmdSpeed);
 #else
-          msg.mutable_velocity()->Resize(4, cmdSpeed);
+    msg.mutable_velocity()->Resize(4, cmdSpeed);
 #endif
-          cmdMotorSpeed.Publish(msg);
-        }
-        else if (_info.iterations == iterTestStart + nIters)
-        {
-          int count = 0;
-          // Check that each rotor's velocity matches the commanded value
-          for (const auto &e : _ecm.EntitiesByComponents(components::Joint()))
-          {
-            auto *jointVel = _ecm.Component<components::JointVelocity>(e);
-            EXPECT_NE(nullptr, jointVel);
-            EXPECT_FALSE(jointVel->Data().empty());
-            if (jointVel->Data().size() > 0)
-            {
-              ++count;
-              EXPECT_NEAR(cmdSpeed, std::abs(jointVel->Data()[0]), 1e-2);
-            }
-          }
+    cmdMotorSpeed.Publish(msg);
+  }
 
-          EXPECT_EQ(4, count);
-        }
-      });
+  server->Run(true, nIters, false);
 
-  server->AddSystem(testSystem.systemPtr);
-  server->Run(true, iterTestStart + nIters, false);
+  {
+    auto ecm = server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    int count = 0;
+    for (const auto &e : ecm->EntitiesByComponents(components::Joint()))
+    {
+      auto *jointVel = ecm->Component<components::JointVelocity>(e);
+      ASSERT_NE(nullptr, jointVel);
+      EXPECT_FALSE(jointVel->Data().empty());
+      if (!jointVel->Data().empty())
+      {
+        ++count;
+        EXPECT_NEAR(cmdSpeed, std::abs(jointVel->Data()[0]), 1e-2);
+      }
+    }
+
+    EXPECT_EQ(4, count);
+  }
 }
 
 /////////////////////////////////////////////////
@@ -213,103 +203,66 @@ TEST_F(MulticopterTest,
   auto server =
       this->StartServer("/test/worlds/quadcopter_velocity_control.sdf");
 
-  test::Relay testSystem;
   transport::Node node;
   auto cmdVel = node.Advertise<msgs::Twist>("/X3/gazebo/command/twist");
 
   const std::size_t nIters{2000};
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &_info, EntityComponentManager &_ecm)
-      {
-        // Create components, if the don't exist, on the first iteration
-        if (_info.iterations == 1)
-        {
-          Entity entity = _ecm.EntityByComponents(
-              components::Link(), components::Name("base_link"));
 
-          EXPECT_NE(kNullEntity, entity);
-          if (!_ecm.Component<components::LinearVelocity>(entity))
-          {
-            _ecm.CreateComponent(entity, components::LinearVelocity());
-          }
-          if (!_ecm.Component<components::AngularVelocity>(entity))
-          {
-            _ecm.CreateComponent(entity, components::AngularVelocity());
-          }
-        }
-      });
+  {
+    auto ecm = server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    Entity entity = ecm->EntityByComponents(
+        components::Link(), components::Name("base_link"));
 
-  // Add the system with just the preupdate and run for one iteration so all the
-  // components are created and the controller system is initialized
-  server->AddSystem(testSystem.systemPtr);
+    ASSERT_NE(kNullEntity, entity);
+    if (!ecm->Component<components::LinearVelocity>(entity))
+    {
+      ecm->CreateComponent(entity, components::LinearVelocity());
+    }
+    if (!ecm->Component<components::AngularVelocity>(entity))
+    {
+      ecm->CreateComponent(entity, components::AngularVelocity());
+    }
+  }
+
+  // Run for one iteration so the controller system is initialized
   server->Run(true, 1, false);
 
-  math::Vector3d cmdLinVel = math::Vector3d::Zero;
-  math::Vector3d cmdAngVel = math::Vector3d::Zero;
-  std::optional<std::size_t> iterTestStart;
-
-  auto resetTest =
+  auto checkVelocity =
       [&](const math::Vector3d &_cmdLinVel, const math::Vector3d &_cmdAngVel)
   {
-    cmdLinVel = _cmdLinVel;
-    cmdAngVel = _cmdAngVel;
-    iterTestStart.reset();
+    msgs::Twist msg;
+    msgs::Set(msg.mutable_linear(), _cmdLinVel);
+    msgs::Set(msg.mutable_angular(), _cmdAngVel);
+    cmdVel.Publish(msg);
+
+    server->Run(true, nIters, false);
+
+    auto ecm = server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    std::size_t numTests = 0;
+    ecm->Each<components::Link, components::LinearVelocity,
+              components::AngularVelocity>(
+        [&](const Entity &, const components::Link *,
+            const components::LinearVelocity *_linVel,
+            const components::AngularVelocity *_angVel)
+        {
+          EXPECT_TRUE(_cmdLinVel.Equal(_linVel->Data(), 1e-2))
+              << "Cmd: " << _cmdLinVel << " Value: " << _linVel->Data();
+
+          EXPECT_TRUE(_cmdAngVel.Equal(_angVel->Data(), 1e-2))
+              << "Cmd: " << _cmdAngVel << " Value: " << _angVel->Data();
+          ++numTests;
+          return true;
+        });
+    EXPECT_EQ(1u, numTests);
   };
 
-  testSystem.OnPostUpdate(
-      [&](const UpdateInfo &_info,
-          const EntityComponentManager &_ecm)
-      {
-        if (!iterTestStart.has_value())
-        {
-          iterTestStart = _info.iterations;
-        }
-        // Command a motor speed
-        // After nIters iterations, check angular velocity of each of the
-        // rotors
-        if (_info.iterations == *iterTestStart)
-        {
-          msgs::Twist msg;
-          msgs::Set(msg.mutable_linear(), cmdLinVel);
-          msgs::Set(msg.mutable_angular(), cmdAngVel);
-          cmdVel.Publish(msg);
-        }
-        else if (_info.iterations == *iterTestStart + nIters - 1)
-        {
-          std::size_t numTests = 0;
-          // Check that the vehicles velocity matches the commanded value
-          _ecm.Each<components::Link, components::LinearVelocity,
-                    components::AngularVelocity>(
-              [&](const Entity &, const components::Link *,
-                  const components::LinearVelocity *_linVel,
-                  const components::AngularVelocity *_angVel)
-              {
-                EXPECT_TRUE(cmdLinVel.Equal(_linVel->Data(), 1e-2))
-                    << "Cmd: " << cmdLinVel << " Value: " << _linVel->Data();
-
-                EXPECT_TRUE(cmdAngVel.Equal(_angVel->Data(), 1e-2))
-                    << "Cmd: " << cmdAngVel << " Value: " << _angVel->Data();
-                ++numTests;
-                return true;
-              });
-          EXPECT_EQ(1u, numTests);
-        }
-      });
-
-  resetTest({0, 0, 0.2}, {0, 0, 0});
-  server->Run(true, nIters, false);
-
-  resetTest({0.1, 0, 0.0}, {0, 0, 0});
-  server->Run(true, nIters, false);
-
-  resetTest({0.1, 0, 0.2}, {0, 0, 0});
-  server->Run(true, nIters, false);
-
-  resetTest({0.0, 0, 0.0}, {0, 0, 0.05});
-  server->Run(true, nIters, false);
-
-  resetTest({0.1, 0, 0.2}, {0, 0, 0.05});
-  server->Run(true, nIters, false);
+  checkVelocity({0, 0, 0.2}, {0, 0, 0});
+  checkVelocity({0.1, 0, 0.0}, {0, 0, 0});
+  checkVelocity({0.1, 0, 0.2}, {0, 0, 0});
+  checkVelocity({0.0, 0, 0.0}, {0, 0, 0.05});
+  checkVelocity({0.1, 0, 0.2}, {0, 0, 0.05});
 }
 
 /////////////////////////////////////////////////
@@ -322,29 +275,22 @@ TEST_F(MulticopterTest,
   auto server =
       this->StartServer("/test/worlds/quadcopter_velocity_control.sdf");
 
-  test::Relay testSystem;
   transport::Node node;
   auto cmdVel = node.Advertise<msgs::Twist>("/X3/gazebo/command/twist");
 
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &_info, EntityComponentManager &_ecm)
+  {
+    auto ecm = server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    for (const auto &e : ecm->EntitiesByComponents(components::Joint()))
+    {
+      if (!ecm->Component<components::JointVelocity>(e))
       {
-        // Create components, if the don't exist, on the first iteration
-        if (_info.iterations == 1)
-        {
-          for (const auto &e : _ecm.EntitiesByComponents(components::Joint()))
-          {
-            if (!_ecm.Component<components::JointVelocity>(e))
-            {
-              _ecm.CreateComponent(e, components::JointVelocity());
-            }
-          }
-        }
-      });
+        ecm->CreateComponent(e, components::JointVelocity());
+      }
+    }
+  }
 
-  // Add the system with just the preupdate and run for one iteration so all the
-  // components are created and the controller system is initialized
-  server->AddSystem(testSystem.systemPtr);
+  // Run for one iteration so the controller system is initialized
   server->Run(true, 1, false);
 
   // Now test that commands published to the MulticopterMotorModel are ignored
@@ -360,38 +306,42 @@ TEST_F(MulticopterTest,
   auto cmdMotorSpeed =
       node.Advertise<msgs::Actuators>("/X3/gazebo/command/motor_speed");
 
-  testSystem.OnPostUpdate(
-      [&](const UpdateInfo &,
-          const EntityComponentManager &_ecm)
-      {
-        // Publish a motor speed command
-        {
-          msgs::Actuators msg;
+  for (int i = 0; i < 10; ++i)
+  {
+    // Publish a motor speed command
+    {
+      msgs::Actuators msg;
 #if GOOGLE_PROTOBUF_VERSION >= 7035000
-          msg.mutable_velocity()->resize(4, 60);
+      msg.mutable_velocity()->resize(4, 60);
 #else
-          msg.mutable_velocity()->Resize(4, 60);
+      msg.mutable_velocity()->Resize(4, 60);
 #endif
-          cmdMotorSpeed.Publish(msg);
-        }
+      cmdMotorSpeed.Publish(msg);
+    }
 
-        std::size_t numJoints = 0;
-        // Check that the vehicles velocity matches the commanded value
-        _ecm.Each<components::JointVelocity>(
-            [&](const Entity &, const components::JointVelocity *_jointVel)
-            {
-              // The joint velocity for hovering is experimentally found to be
-              // around 650. The commanded motor speed is an order of magnitude
-              // smaller so we can safely do a comparison.
-              const double expJointVel = 650;
-              EXPECT_NEAR(expJointVel, std::abs(_jointVel->Data()[0]), 50);
+    server->Run(true, 1, false);
 
-              ++numJoints;
-              return true;
-            });
-        EXPECT_EQ(4u, numJoints);
-      });
-  server->Run(true, 10, false);
+    auto ecm = server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    std::size_t numJoints = 0;
+    ecm->Each<components::JointVelocity>(
+        [&](const Entity &, const components::JointVelocity *_jointVel)
+        {
+          // The joint velocity for hovering is experimentally found to be
+          // around 650. The commanded motor speed is an order of magnitude
+          // smaller so we can safely do a comparison.
+          const double expJointVel = 650;
+          EXPECT_FALSE(_jointVel->Data().empty());
+          if (!_jointVel->Data().empty())
+          {
+            EXPECT_NEAR(expJointVel, std::abs(_jointVel->Data()[0]), 50);
+          }
+
+          ++numJoints;
+          return true;
+        });
+    EXPECT_EQ(4u, numJoints);
+  }
 }
 
 /////////////////////////////////////////////////
@@ -405,30 +355,27 @@ TEST_F(MulticopterTest,
   auto server =
       this->StartServer("/test/worlds/quadcopter_velocity_control_nested.sdf");
 
-  test::Relay testSystem;
   transport::Node node;
   auto cmdVel = node.Advertise<msgs::Twist>("/X3/gazebo/command/twist");
 
-  // Add the system
-  server->AddSystem(testSystem.systemPtr);
-  server->Run(true, 1, false);
+  auto getX3Pose = [&](math::Pose3d &_pose)
+  {
+    auto ecm = server->EcmScope();
+    ASSERT_TRUE(ecm.Valid());
 
-  // get pose of drone in post update
+    auto x3Ent = ecm->EntityByComponents(
+        components::Model(), components::Name("X3"));
+    ASSERT_NE(kNullEntity, x3Ent);
+
+    auto poseComp = ecm->Component<components::Pose>(x3Ent);
+    ASSERT_NE(nullptr, poseComp);
+    _pose = poseComp->Data();
+  };
+
+  server->Run(true, 101, false);
+
   math::Pose3d x3Pose;
-  testSystem.OnPostUpdate(
-      [&](const UpdateInfo &,
-          const EntityComponentManager &_ecm)
-      {
-          auto x3Ent = _ecm.EntityByComponents(
-              components::Model(), components::Name("X3"));
-          ASSERT_NE(kNullEntity, x3Ent);
-
-          auto poseComp = _ecm.Component<components::Pose>(x3Ent);
-          if (poseComp)
-             x3Pose = poseComp->Data();
-      });
-
-  server->Run(true, 100, false);
+  ASSERT_NO_FATAL_FAILURE(getX3Pose(x3Pose));
 
   // check initial z pos
   double initialZ = x3Pose.Pos().Z();
@@ -436,6 +383,7 @@ TEST_F(MulticopterTest,
 
   // run for a few iterations and verify drone is still on the ground
   server->Run(true, 100, false);
+  ASSERT_NO_FATAL_FAILURE(getX3Pose(x3Pose));
   EXPECT_NEAR(initialZ, x3Pose.Pos().Z(), 1e-3);
 
   // send linear z vel for drone to take off
@@ -448,6 +396,7 @@ TEST_F(MulticopterTest,
   for (unsigned int i = 0; i < 10; ++i)
   {
     server->Run(true, 100, false);
+    ASSERT_NO_FATAL_FAILURE(getX3Pose(x3Pose));
     EXPECT_LT(zHeight, x3Pose.Pos().Z());
     zHeight = x3Pose.Pos().Z();
   }
