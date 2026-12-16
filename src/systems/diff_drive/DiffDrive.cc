@@ -24,6 +24,7 @@
 #include <gz/msgs/time.pb.h>
 #include <gz/msgs/twist.pb.h>
 
+#include <chrono>
 #include <limits>
 #include <mutex>
 #include <set>
@@ -155,6 +156,16 @@ class gz::sim::systems::DiffDrivePrivate
 
   /// \brief A mutex to protect the target velocity command.
   public: std::mutex mutex;
+
+  /// \brief Maximum age of a command. duration::max() means disabled.
+  public: std::chrono::steady_clock::duration maxCommandAge
+    {std::chrono::steady_clock::duration::max()};
+
+  /// \brief Sim time at which the last command was stamped.
+  public: std::chrono::steady_clock::duration lastCommandTime{0};
+
+  /// \brief True if a command arrived and has not been stamped yet.
+  public: bool hasNewCommand{false};
 
   /// \brief frame_id from sdf.
   public: std::string sdfFrameId;
@@ -332,6 +343,24 @@ void DiffDrive::Configure(const Entity &_entity,
     std::chrono::duration<double> odomPer{1 / odomFreq};
     this->dataPtr->odomPubPeriod =
       std::chrono::duration_cast<std::chrono::steady_clock::duration>(odomPer);
+  }
+
+  if (_sdf->HasElement("max_command_age"))
+  {
+    const double seconds = _sdf->Get<double>("max_command_age");
+    if (seconds > 0)
+    {
+      this->dataPtr->maxCommandAge =
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+          std::chrono::duration<double>(seconds));
+      gzdbg << "DiffDrive commands will time out after " << seconds
+            << " seconds" << std::endl;
+    }
+    else
+    {
+      gzwarn << "DiffDrive <max_command_age> <= 0, command timeout disabled."
+            << std::endl;
+    }
   }
 
   // Setup odometry.
@@ -667,10 +696,24 @@ void DiffDrivePrivate::UpdateVelocity(const UpdateInfo &_info,
 
   double linVel;
   double angVel;
+  std::chrono::steady_clock::duration lastCmdTime;
   {
     std::lock_guard<std::mutex> lock(this->mutex);
+    if (this->hasNewCommand)
+    {
+      this->lastCommandTime = _info.simTime;
+      this->hasNewCommand = false;
+    }
+    lastCmdTime = this->lastCommandTime;
     linVel = this->targetVel.linear().x();
     angVel = this->targetVel.angular().z();
+  }
+
+  if (this->maxCommandAge != std::chrono::steady_clock::duration::max() &&
+      (_info.simTime - lastCmdTime) > this->maxCommandAge)
+  {
+    linVel = 0;
+    angVel = 0;
   }
 
   // Limit the target velocity if needed.
@@ -698,6 +741,7 @@ void DiffDrivePrivate::OnCmdVel(const msgs::Twist &_msg)
   if (this->enabled)
   {
     this->targetVel = _msg;
+    this->hasNewCommand = true;
   }
 }
 
