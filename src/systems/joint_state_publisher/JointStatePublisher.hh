@@ -63,7 +63,8 @@ namespace systems
   class JointStatePublisher
       : public System,
         public ISystemConfigure,
-        public ISystemPostUpdate
+        public ISystemPostUpdate,
+        public ISystemReset
   {
     /// \brief Resolved topic names
     public: struct TopicNames
@@ -87,9 +88,14 @@ namespace systems
     public: void PostUpdate(const UpdateInfo &_info,
                             const EntityComponentManager &_ecm) final;
 
-    /// \brief Get the resolved topic names
+    /// \brief Get the resolved topic names. These are empty until the first
+    /// call to PostUpdate.
     /// \return Resolved topic names
     public: TopicNames ResolvedTopicNames() const;
+
+    // Documentation inherited
+    public: void Reset(const UpdateInfo &_info,
+                       EntityComponentManager &_ecm) final;
 
     /// \brief Create components for a joint.
     /// \param[in] _ecm The EntityComponentManager.
@@ -108,6 +114,9 @@ namespace systems
 
     /// \brief The joints that will be published.
     private: std::set<Entity> joints;
+
+    /// \brief Plugin SDF, used to resolve the topic in PostUpdate
+    private: std::shared_ptr<const sdf::Element> sdf;
 
     /// \brief Resolved topic names
     private: TopicNames resolvedTopicNames;

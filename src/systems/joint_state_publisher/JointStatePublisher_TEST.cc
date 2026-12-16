@@ -25,7 +25,6 @@
 
 #include "gz/sim/EventManager.hh"
 #include "gz/sim/SdfEntityCreator.hh"
-#include "gz/sim/Util.hh"
 
 #include "helpers/UnitTestUtil.hh"
 
@@ -48,6 +47,8 @@ void TestTopicNames(const std::string &_sdfString,
 
   JointStatePublisher plugin;
   plugin.Configure(modelEntity, pluginSdf.Element(), ecm, eventMgr);
+  // The topic is resolved in PostUpdate
+  plugin.PostUpdate(UpdateInfo(), ecm);
 
   const auto topics = plugin.ResolvedTopicNames();
   EXPECT_EQ(topics.jointStateTopic, _expectedTopicNames.jointStateTopic);
@@ -176,19 +177,7 @@ TEST(JointStatePublisherTest, DefaultTopicNameWithoutNs)
       </world>
     </sdf>)";
 
-  EntityComponentManager ecm;
-  EventManager eventMgr;
-  Entity modelEntity;
-  sdf::Plugin pluginSdf;
-  LoadModelContext(sdfString, ecm, eventMgr, modelEntity, pluginSdf);
-
-  JointStatePublisher plugin;
-  plugin.Configure(modelEntity, pluginSdf.Element(), ecm, eventMgr);
-
-  // The unit test context has no world entity, so compare against the default
-  // that existed before namespace support instead of hard-coding the world
-  // prefix.
-  const std::string expected =
-      topicFromScopedName(modelEntity, ecm, false) + "/joint_state";
-  EXPECT_EQ(plugin.ResolvedTopicNames().jointStateTopic, expected);
+  JointStatePublisher::TopicNames expectedTopicNames;
+  expectedTopicNames.jointStateTopic = "/model/joint_state_model/joint_state";
+  TestTopicNames(sdfString, expectedTopicNames);
 }

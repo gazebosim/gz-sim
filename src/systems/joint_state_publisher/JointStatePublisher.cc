@@ -95,21 +95,8 @@ void JointStatePublisher::Configure(
     }
   }
 
-  // Resolve the joint state topic, taking the model namespace into account.
-  const std::string ns = scopedNamespace(_ecm, _entity);
-  TopicNameOptions topicOptions;
-  topicOptions.sdfElementName = "topic";
-  topicOptions.topicNamespace = ns;
-  topicOptions.defaultTopicPrefix = topicFromScopedName(_entity, _ecm, false);
-  topicOptions.defaultTopicSuffix = "joint_state";
-  this->resolvedTopicNames.jointStateTopic =
-      resolvedTopicName(_sdf, topicOptions);
-  if (this->resolvedTopicNames.jointStateTopic.empty())
-  {
-    gzerr << "JointStatePublisher failed to find a valid topic. "
-          << "Check the <topic> and the namespace attribute in the SDF."
-          << std::endl;
-  }
+  // Keep the plugin SDF to resolve the topic later, in ::PostUpdate.
+  this->sdf = _sdf;
 
   const double updateRate = _sdf->Get<double>("update_rate", 0.0).first;
   if (updateRate < 0)
@@ -179,17 +166,40 @@ void JointStatePublisher::PostUpdate(const UpdateInfo &_info,
     return;
   }
 
-  // Create the model state publisher from the topic resolved in ::Configure.
+  // Create the model state publisher. This can't be done in ::Configure
+  // because the World is not guaranteed to be accessible.
   if (!this->modelPub)
   {
-    const std::string &topic = this->resolvedTopicNames.jointStateTopic;
+    // Configure returns early if the system isn't attached to a model.
+    if (!this->sdf)
+      return;
+
+    TopicNameOptions topicOptions;
+    topicOptions.sdfElementName = "topic";
+    topicOptions.topicNamespace = scopedNamespace(_ecm, this->model.Entity());
+    topicOptions.defaultTopicPrefix =
+        topicFromScopedName(this->model.Entity(), _ecm, false);
+    topicOptions.defaultTopicSuffix = "joint_state";
+
+    const std::string topic = resolvedTopicName(this->sdf, topicOptions);
     if (topic.empty())
     {
+      gzerr << "JointStatePublisher failed to find a valid topic. "
+            << "Check the <topic> and the namespace attribute in the SDF."
+            << std::endl;
       return;
     }
 
+    this->resolvedTopicNames.jointStateTopic = topic;
     this->modelPub = std::make_unique<transport::Node::Publisher>(
         this->node.Advertise<msgs::Model>(topic));
+    if (!*this->modelPub)
+    {
+      this->modelPub.reset();
+      return;
+    }
+    gzmsg << "JointStatePublisher publishing joint states on ["
+          << topic << "]" << std::endl;
   }
 
   // Skip if we couldn't create the publisher.
@@ -326,10 +336,18 @@ JointStatePublisher::TopicNames JointStatePublisher::ResolvedTopicNames() const
   return this->resolvedTopicNames;
 }
 
+//////////////////////////////////////////////////
+void JointStatePublisher::Reset(const UpdateInfo &/*_info*/,
+                                EntityComponentManager &/*_ecm*/)
+{
+  this->lastUpdateTime = std::chrono::steady_clock::duration::zero();
+}
+
 GZ_ADD_PLUGIN(JointStatePublisher,
                     System,
                     JointStatePublisher::ISystemConfigure,
-                    JointStatePublisher::ISystemPostUpdate)
+                    JointStatePublisher::ISystemPostUpdate,
+                    JointStatePublisher::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(JointStatePublisher,
     "gz::sim::systems::JointStatePublisher")
