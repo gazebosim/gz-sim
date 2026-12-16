@@ -104,7 +104,7 @@ class gz::sim::systems::LogRecordPrivate
   /// \brief Compress model resource files and state file into one file.
   public: void CompressStateAndResources();
 
-  /// \brief Indicator of whether any recorder instance has ever been started.
+  /// \brief True while a recorder is starting or recording.
   /// Currently, only one instance is allowed. This enforcement may be removed
   /// in the future.
   public: static bool started;
@@ -374,8 +374,10 @@ bool LogRecordPrivate::Start(const std::string &_logPath,
     this->instStarted = true;
     return true;
   }
-  else
-    return false;
+
+  // The destructor only clears this flag for a successfully started recorder.
+  LogRecordPrivate::started = false;
+  return false;
 }
 
 //////////////////////////////////////////////////
