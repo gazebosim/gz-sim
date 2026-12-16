@@ -337,10 +337,18 @@ void JointStatePublisher::PostUpdate(const UpdateInfo &_info,
   this->modelPub->Publish(msg);
 }
 
+//////////////////////////////////////////////////
+void JointStatePublisher::Reset(const UpdateInfo &/*_info*/,
+                                EntityComponentManager &/*_ecm*/)
+{
+  this->lastUpdateTime = std::chrono::steady_clock::duration::zero();
+}
+
 GZ_ADD_PLUGIN(JointStatePublisher,
                     System,
                     JointStatePublisher::ISystemConfigure,
-                    JointStatePublisher::ISystemPostUpdate)
+                    JointStatePublisher::ISystemPostUpdate,
+                    JointStatePublisher::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(JointStatePublisher,
     "gz::sim::systems::JointStatePublisher")
