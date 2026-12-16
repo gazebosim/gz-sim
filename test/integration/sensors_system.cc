@@ -226,13 +226,6 @@ TEST_F(SensorsFixture, HandleRemovedEntities)
 
   common::ConnectionPtr postRenderConn;
 
-  // A pointer to the ecm. This will be valid once we run the mock system
-  sim::EntityComponentManager *ecm = nullptr;
-  this->mockSystem->preUpdateCallback =
-    [&ecm](const sim::UpdateInfo &, sim::EntityComponentManager &_ecm)
-    {
-      ecm = &_ecm;
-    };
   this->mockSystem->configureCallback =
     [&](const sim::Entity &,
            const std::shared_ptr<const sdf::Element> &,
@@ -245,7 +238,6 @@ TEST_F(SensorsFixture, HandleRemovedEntities)
 
   server.AddSystem(this->systemPtr);
   server.Run(true, 50, false);
-  ASSERT_NE(nullptr, ecm);
 
   std::string prefix{"/world/camera_sensor/model/default_topics/"};
   std::vector<std::string> publishedTopics{
@@ -289,8 +281,12 @@ TEST_F(SensorsFixture, HandleRemovedEntities)
   };
 
   testTopics(publishedTopics, subscribedTopics);
-  testSensorEntityIds(*ecm, g_sensorEntityIds);
-  testSensorTopicComponents(*ecm, g_sensorEntityIds, publishedTopics);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    testSensorEntityIds(*ecm, g_sensorEntityIds);
+    testSensorTopicComponents(*ecm, g_sensorEntityIds, publishedTopics);
+  }
 
   g_sensorEntityIds.clear();
   g_scene.reset();
@@ -298,41 +294,48 @@ TEST_F(SensorsFixture, HandleRemovedEntities)
   // We won't use the event manager but it's required to create an
   // SdfEntityCreator
   sim::EventManager dummyEventMgr;
-  sim::SdfEntityCreator creator(*ecm, dummyEventMgr);
 
   unsigned int runs = 100;
   unsigned int runIterations = 2;
   for (unsigned int i = 0; i < runs; ++i)
   {
     {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
       auto modelEntity = ecm->EntityByComponents(
           components::Model(), components::Name(sdfModel->Name()));
       EXPECT_NE(sim::kNullEntity, modelEntity);
 
       // Remove the first model in the world
+      sim::SdfEntityCreator creator(*ecm, dummyEventMgr);
       creator.RequestRemoveEntity(modelEntity, true);
     }
 
     server.Run(true, runIterations, false);
 
     {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
       auto modelEntity = ecm->EntityByComponents(components::Model(),
           components::Name(sdfModel->Name()));
 
       // Since the model is removed, we should get a null entity
       EXPECT_EQ(sim::kNullEntity, modelEntity);
-    }
 
-    // Create the model again
-    auto newModelEntity = creator.CreateEntities(sdfModel);
-    creator.SetParent(newModelEntity,
-                      ecm->EntityByComponents(components::World()));
+      // Create the model again
+      sim::SdfEntityCreator creator(*ecm, dummyEventMgr);
+      auto newModelEntity = creator.CreateEntities(sdfModel);
+      creator.SetParent(newModelEntity,
+                        ecm->EntityByComponents(components::World()));
+    }
 
     // This would throw if entities that have not been properly removed from the
     // scene manager in the Sensor system
     EXPECT_NO_THROW(server.Run(true, runIterations, false));
 
     {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
       auto modelEntity = ecm->EntityByComponents(components::Model(),
           components::Name(sdfModel->Name()));
       EXPECT_NE(sim::kNullEntity, modelEntity);
