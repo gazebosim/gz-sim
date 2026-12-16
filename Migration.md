@@ -13,6 +13,29 @@ release will remove the deprecated code.
     derivatives (e.g. `<xUabsU>`, `<yVabsV>`) already incorporate fluid
     density. Existing SDF files that specify `<water_density>` will continue
     to load without error; the parameter is simply ignored.
+  * **Hydrodynamics**: A current loaded from environmental data
+    (`<lookup_current_x|y|z>`) no longer silences the current topic and
+    `<default_current>`; the two are added. A world that set both relied
+    on the topic being ignored and now sees their sum.
+
+* **Hydrodynamics**
+  * The Coriolis terms of the plugin's added mass (`<xDotU>` and the other
+    added mass parameters) had the wrong sign and now follow Fossen's
+    equation. A body with more added mass in sway than in surge is now
+    turned broadside to its motion (the Munk moment), as it is with the
+    physics engine's `<fluid_added_mass>`; it used to be turned nose on.
+    Models that set these parameters and were tuned around the old
+    behavior may need retuning, or `<disable_coriolis>true</disable_coriolis>`
+    to switch the term off. The LRAUV example worlds now set that flag, as
+    the LRAUV project's own model does: with its coefficients the Munk
+    moment makes the vehicle directionally unstable.
+  * A link's `<fluid_added_mass>` is now found even when no other system
+    has created the link's world pose component. The Coriolis correction
+    in an ocean current and the error for added mass given both in the
+    link and in the plugin now always apply to such a link.
+  * The plugin no longer applies its own Coriolis force, from its added
+    mass parameters, to a link with `<fluid_added_mass>`: the physics
+    engine already applies it.
 
 * **Buoyancy**
   * The buoyant force now acts at the collision geometry's centroid instead
@@ -48,6 +71,41 @@ release will remove the deprecated code.
     base pointer is no longer supported.
 
 * **Deprecations**
+  * **System topic configuration:**: The `<sub_topic>` SDF parameter in
+    `AckermannSteering`, `JointController`, and `JointPositionController`
+    originally prefixes the specified value with `/model/{model_name}/`.
+
+    With the new model namespace support, `<sub_topic>` uses the model namespace
+    as the prefix when one is specified, while preserving the original behavior
+    otherwise.
+
+    The `<sub_topic>` parameter is now deprecated. Users are encouraged to use
+    `<topic>` together with the model namespace instead. Relative topics are
+    prefixed with the model namespace when specified, while absolute topics
+    (starting with `/`) remain unchanged.
+
+    For example, the following configuration:
+
+    ```xml
+    <model name="robot1">
+      <plugin ...>
+        <sub_topic>cmd_vel</sub_topic>
+      </plugin>
+    </model>
+    ```
+
+    Can be replaced with:
+
+    ```xml
+    <model name="robot1" namespace="model/{name}">
+      <plugin ...>
+        <topic>cmd_vel</topic>
+      </plugin>
+    </model>
+    ```
+
+  Both configurations resolve to `/model/robot1/cmd_vel`.
+
   * **Hydrodynamics**: Added mass via plugin parameters (`<xDotU>`,
     `<yDotV>`, `<zDotW>`, `<kDotP>`, `<mDotQ>`, `<nDotR>`, and all
     cross terms `<*Dot*>`) is deprecated **when using the DART physics
@@ -114,6 +172,43 @@ release will remove the deprecated code.
     When both `<fluid_added_mass>` and an ocean current are active, the
     plugin automatically corrects the Coriolis force to use the velocity
     relative to the fluid rather than the absolute velocity.
+
+  * **SpacecraftThrusterModel**: The `<sub_topic>` SDF parameter originally
+    appends the specified value to `<topic>`, or to the model name if `<topic>`
+    is not specified.
+
+    With the new model namespace support, `<sub_topic>` is appended to the
+    resolved topic name, which includes the model namespace when one is
+    specified, while preserving the original behavior otherwise.
+
+    The `<sub_topic>` parameter is now deprecated. Users are encouraged to
+    use `<topic>` together with the model namespace instead. Relative topics
+    are prefixed with the model namespace when specified, while absolute
+    topics (starting with `/`) remain unchanged.
+
+    For example, the following configuration:
+
+    ```xml
+    <model name="robot1">
+      <plugin ...>
+        <topic>motor</topic>
+        <sub_topic>cmd</sub_topic>
+      </plugin>
+    </model>
+    ```
+
+    Can be replaced with:
+
+    ```xml
+    <model name="robot1" namespace="motor">
+      <plugin ...>
+        <topic>cmd</topic>
+      </plugin>
+    </model>
+    ```
+
+    Both configurations resolve to `/motor/cmd`.
+
   * `entityTypeStr` has been deprecated in favor of `entityTypeStrView`
     which has the same behavior but returns a `std::string_view` and avoids
     a memory allocation to improve performance.
@@ -128,6 +223,43 @@ release will remove the deprecated code.
     * `ComponentTypesWithPeriodicChanges` is significantly more expensive in
       the new architecture and had no users so it has been deprecated.
 
+  * **VelocityControl**: The `<link_name>` SDF parameter originally creates a
+    command topic `/model/{model_name}/link/{link_name}/cmd_vel` for each
+    specified link.
+
+    With the new model namespace support, the default link command topic uses
+    the model namespace as the prefix when one is specified, while preserving
+    the original behavior otherwise.
+
+    The `<link_name>` parameter is now deprecated. Users are encouraged to use
+    `<link>` instead, which also supports an optional `<topic>` element for
+    customizing the link command topic. Relative topics are prefixed with the
+    model namespace when specified, while absolute topics (starting with `/`)
+    remain unchanged.
+
+    For example, the following configuration:
+
+    ```xml
+    <model name="robot1">
+      <plugin ...>
+        <link_name>base_link</link_name>
+      </plugin>
+    </model>
+    ```
+
+    Can be replaced with:
+
+    ```xml
+    <model name="robot1" namespace="/model/{name}">
+      <plugin ...>
+        <link>
+          <name>base_link</name>
+          <topic>link/base_link/cmd_vel<topic>
+        </link>
+      </plugin>
+    </model>
+    ```
+    Both configurations resolve to `/model/robot1/link/base_link/cmd_vel`.
 
 * **Breaking Changes**
   * Plugins for entities spawned into the world should now be able to
@@ -142,6 +274,12 @@ release will remove the deprecated code.
     `/<model_name>/pose` to `/model/<model>/pose`. The new topic name is
     is consistent with the topic names for models that already exist in the
     world, i.e. models that are not spawned.
+  * Pose Publisher: `<publish_model_pose>` no longer takes the value of
+    `<publish_nested_model_pose>` when it is not set. It now defaults to
+    false, like the other `publish_*` options. A system that only sets
+    `<publish_nested_model_pose>true</publish_nested_model_pose>` no longer
+    publishes the pose of its top-level model. To keep the old behavior,
+    also set `<publish_model_pose>true</publish_model_pose>`.
   * Component's `typeId` is now `constexpr`. It is not allowed to change it
     at runtime anymore. Furthermore component registration is now only allowed
     through the `GZ_SIM_REGISTER_COMPONENT` macro and components must be

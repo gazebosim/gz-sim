@@ -60,7 +60,7 @@ class ParameterProxy
   {
   }
 
-  //! \brief Initialise
+  //! \brief Initialize
   public: template<typename Getter, typename Setter>
   void Init(
     gz::transport::parameters::ParametersRegistry *_registry,
@@ -142,7 +142,7 @@ class gz::sim::systems::JointPositionControllerPrivate
   /// \param[in] _msg Position message
   public: void OnActuatorPos(const msgs::Actuators &_msg);
 
-  //! \brief Helper to initialise and declare a PID parameter
+  //! \brief Helper to initialize and declare a PID parameter
   public: template<typename Getter, typename Setter>
   void DeclareParameter(
       ParameterProxy<math::PID> *_param,
@@ -180,6 +180,9 @@ class gz::sim::systems::JointPositionControllerPrivate
 
   /// \brief Model interface
   public: Model model{kNullEntity};
+
+  /// \brief Resolved topic names
+  public: JointPositionController::TopicNames resolvedTopicNames;
 
   /// \brief True if using Actuator msg to control joint position.
   public: bool useActuatorMsg{false};
@@ -225,6 +228,9 @@ JointPositionController::JointPositionController()
   : dataPtr(std::make_unique<JointPositionControllerPrivate>())
 {
 }
+
+//////////////////////////////////////////////////
+JointPositionController::~JointPositionController() = default;
 
 //////////////////////////////////////////////////
 void JointPositionController::Configure(const Entity &_entity,
@@ -288,8 +294,6 @@ void JointPositionController::Configure(const Entity &_entity,
   {
     d = _sdf->Get<double>("d_gain");
   }
-  this->dataPtr->derivativeOnMeasurement =
-      _sdf->Get<bool>("derivative_on_measurement", false).first;
   if (_sdf->HasElement("i_max"))
   {
     iMax = _sdf->Get<double>("i_max");
@@ -321,6 +325,10 @@ void JointPositionController::Configure(const Entity &_entity,
     }
   }
 
+  using Mode = JointPositionControllerPrivate::OperationMode;
+  this->dataPtr->derivativeOnMeasurement = this->dataPtr->mode == Mode::PID &&
+      _sdf->Get<bool>("derivative_on_measurement", false).first;
+
   this->dataPtr->posPid.Init(p, i, d, iMax, iMin, cmdMax, cmdMin, cmdOffset);
 
 
@@ -344,82 +352,71 @@ void JointPositionController::Configure(const Entity &_entity,
         "to use Actuator position message control." << std::endl;
     }
   }
+  // Generate namespace
+  std::string ns = scopedNamespace(_ecm, this->dataPtr->model.Entity());
+  std::string defaultPrefix = "/model/" + this->dataPtr->model.Name(_ecm);
 
   // Subscribe to commands
-  std::string topic;
-  if ((!_sdf->HasElement("sub_topic")) && (!_sdf->HasElement("topic"))
-    && (!this->dataPtr->useActuatorMsg))
-  {
-    topic = transport::TopicUtils::AsValidTopic("/model/" +
-        this->dataPtr->model.Name(_ecm) + "/joint/" +
-        this->dataPtr->jointNames[0] + "/" +
-        std::to_string(this->dataPtr->jointIndex) + "/cmd_pos");
-    if (topic.empty())
-    {
-      gzerr << "Failed to create topic for joint ["
-            << this->dataPtr->jointNames[0]
-            << "]" << std::endl;
-      return;
-    }
-  }
-  if ((!_sdf->HasElement("sub_topic")) && (!_sdf->HasElement("topic"))
-    && (this->dataPtr->useActuatorMsg))
-  {
-    topic = transport::TopicUtils::AsValidTopic("/actuators");
-    if (topic.empty())
-    {
-      gzerr << "Failed to create Actuator topic for joint ["
-            << this->dataPtr->jointNames[0]
-            << "]" << std::endl;
-      return;
-    }
-  }
-  if (_sdf->HasElement("sub_topic"))
-  {
-    topic = transport::TopicUtils::AsValidTopic("/model/" +
-      this->dataPtr->model.Name(_ecm) + "/" +
-        _sdf->Get<std::string>("sub_topic"));
+  auto &resolvedTopicNames = this->dataPtr->resolvedTopicNames;
+  TopicNameOptions cmdTopicOptions;
+  cmdTopicOptions.sdfElementName = "topic";
+  cmdTopicOptions.topicNamespace = ns;
+  cmdTopicOptions.defaultTopicPrefix = defaultPrefix;
 
-    if (topic.empty())
-    {
-      gzerr << "Failed to create topic from sub_topic [/model/"
-             << this->dataPtr->model.Name(_ecm) << "/"
-             << _sdf->Get<std::string>("sub_topic")
-             << "]" << " for joint [" << this->dataPtr->jointNames[0]
-             << "]" << std::endl;
-      return;
-    }
-  }
-  if (_sdf->HasElement("topic"))
+  if (_sdf->HasElement("sub_topic") &&
+      !_sdf->Get<std::string>("sub_topic").empty())
   {
-    topic = transport::TopicUtils::AsValidTopic(
-        _sdf->Get<std::string>("topic"));
-
-    if (topic.empty())
+    std::string subTopic = _sdf->Get<std::string>("sub_topic");
+    subTopic.erase(0, subTopic.find_first_not_of('/'));
+    cmdTopicOptions.defaultTopicSuffix = subTopic;
+    gzwarn << "The <sub_topic> element is deprecated. Use <topic> together "
+      "with the model namespace to configure the desired topic name instead."
+      << std::endl;
+  }
+  else if (this->dataPtr->useActuatorMsg)
+  {
+    cmdTopicOptions.defaultTopicSuffix = "actuators";
+    // Preserve the legacy global /actuators topic when no namespace is
+    // set. The leading '/' prevents the resolver from adding a prefix.
+    if (ns.empty())
     {
-      gzerr << "Failed to create topic [" << _sdf->Get<std::string>("topic")
-             << "]" << " for joint [" << this->dataPtr->jointNames[0]
-             << "]" << std::endl;
-      return;
+      cmdTopicOptions.defaultTopicSuffix = "/" +
+        cmdTopicOptions.defaultTopicSuffix;
     }
   }
+  else
+  {
+    cmdTopicOptions.defaultTopicPrefix +=
+      "/joint/" + this->dataPtr->jointNames[0] + "/" +
+      std::to_string(this->dataPtr->jointIndex);
+    cmdTopicOptions.defaultTopicSuffix = "cmd_pos";
+  }
+  resolvedTopicNames.cmdTopic = resolvedTopicName(_sdf, cmdTopicOptions);
+  if (resolvedTopicNames.cmdTopic.empty())
+  {
+    gzerr << "Failed to create command topic for joint ["
+          << this->dataPtr->jointNames[0]
+          << "]" << std::endl;
+    return;
+  }
+
   if (this->dataPtr->useActuatorMsg)
   {
-    this->dataPtr->node.Subscribe(topic,
+    this->dataPtr->node.Subscribe(resolvedTopicNames.cmdTopic,
       &JointPositionControllerPrivate::OnActuatorPos,
       this->dataPtr.get());
 
     gzmsg << "JointPositionController subscribing to Actuator messages on ["
-      << topic << "]" << std::endl;
+      << resolvedTopicNames.cmdTopic << "]" << std::endl;
   }
   else
   {
-    this->dataPtr->node.Subscribe(topic,
+    this->dataPtr->node.Subscribe(resolvedTopicNames.cmdTopic,
       &JointPositionControllerPrivate::OnCmdPos,
       this->dataPtr.get());
 
     gzmsg << "JointPositionController subscribing to Double messages on ["
-      << topic << "]" << std::endl;
+      << resolvedTopicNames.cmdTopic << "]" << std::endl;
   }
 
   gzdbg << "[JointPositionController] system parameters:" << std::endl;
@@ -433,7 +430,7 @@ void JointPositionController::Configure(const Entity &_entity,
   gzdbg << "cmd_max: ["    << cmdMax    << "]"            << std::endl;
   gzdbg << "cmd_min: ["    << cmdMin    << "]"            << std::endl;
   gzdbg << "cmd_offset: [" << cmdOffset << "]"            << std::endl;
-  gzdbg << "Topic: ["      << topic     << "]"            << std::endl;
+  gzdbg << "Topic: ["      << resolvedTopicNames.cmdTopic << "]" << std::endl;
   gzdbg << "initial_position: [" << this->dataPtr->jointPosCmd << "]"
          << std::endl;
 }
@@ -572,18 +569,15 @@ void JointPositionController::PreUpdate(
     this->dataPtr->cmdOffset.Update();
   }
 
-  // Create joint position component if one doesn't exist
-  auto jointPosComp = _ecm.Component<components::JointPosition>(
-      this->dataPtr->jointEntities[0]);
-  if (!jointPosComp)
-  {
-    _ecm.CreateComponent(this->dataPtr->jointEntities[0],
-        components::JointPosition());
-  }
+  // Request both feedback components together so physics can populate them
+  // in the same step. Only the first joint supplies feedback.
+  const Entity feedbackJoint = this->dataPtr->jointEntities.front();
+  const auto *jointPosComp =
+      _ecm.ComponentDefault<components::JointPosition>(feedbackJoint);
+  const auto *jointVelComp = this->dataPtr->derivativeOnMeasurement ?
+      _ecm.ComponentDefault<components::JointVelocity>(feedbackJoint) : nullptr;
 
-  // We just created the joint position component, give one iteration for the
-  // physics system to update its size
-  if (jointPosComp == nullptr || jointPosComp->Data().empty())
+  if (!jointPosComp || jointPosComp->Data().empty())
     return;
 
   // Sanity check: Make sure that the joint index is valid.
@@ -642,33 +636,33 @@ void JointPositionController::PreUpdate(
     return;
   }
 
-  // Like position feedback, velocity feedback comes from the first joint.
-  double jointVelocity = 0.0;
   if (this->dataPtr->derivativeOnMeasurement)
   {
-    auto jointVelComp = _ecm.Component<components::JointVelocity>(
-        this->dataPtr->jointEntities[0]);
-    if (!jointVelComp)
-    {
-      _ecm.CreateComponent(this->dataPtr->jointEntities[0],
-          components::JointVelocity());
-    }
-
-    // Give physics time to populate the requested velocity axis.
-    if (!jointVelComp ||
-        this->dataPtr->jointIndex >= jointVelComp->Data().size())
+    const auto axis = this->dataPtr->jointIndex;
+    if (!jointVelComp || axis >= jointVelComp->Data().size())
       return;
 
-    jointVelocity = jointVelComp->Data().at(this->dataPtr->jointIndex);
+    // Error is position - target, so pass positive velocity. Advance the
+    // shared PID just once per measurement, even for multiple joints.
+    const double force = this->dataPtr->posPid.Update(
+        error, jointVelComp->Data()[axis], _info.dt);
+    const auto dofs = jointPosComp->Data().size();
+    for (Entity joint : this->dataPtr->jointEntities)
+    {
+      auto *cmd = _ecm.ComponentDefault<components::JointForceCmd>(joint);
+      if (!cmd)
+        continue;
+      // Keep commands for other axes and write to the feedback axis.
+      cmd->Data().resize(dofs);
+      cmd->Data()[axis] = force;
+    }
+    return;
   }
 
   for (Entity joint : this->dataPtr->jointEntities)
   {
     // Update force command.
-    // error = position - target, so the measured error rate is +velocity.
-    double force = this->dataPtr->derivativeOnMeasurement ?
-        this->dataPtr->posPid.Update(error, jointVelocity, _info.dt) :
-        this->dataPtr->posPid.Update(error, _info.dt);
+    double force = this->dataPtr->posPid.Update(error, _info.dt);
 
     auto forceComp =
         _ecm.Component<components::JointForceCmd>(joint);
@@ -682,6 +676,13 @@ void JointPositionController::PreUpdate(
       *forceComp = components::JointForceCmd({force});
     }
   }
+}
+
+//////////////////////////////////////////////////
+JointPositionController::TopicNames
+  JointPositionController::ResolvedTopicNames() const
+{
+  return this->dataPtr->resolvedTopicNames;
 }
 
 //////////////////////////////////////////////////
