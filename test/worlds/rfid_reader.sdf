@@ -1,0 +1,36 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="rfid_reader_test">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.01</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <model name="rfid_reader_bot">
+      <static>true</static>
+      <pose>0 0 0 0 0 0</pose>
+      <link name="base_link"/>
+      <plugin
+        filename="gz-sim-rfid-reader-system"
+        name="gz::sim::systems::RfidReader">
+        <topic>/rfid/detections</topic>
+        <range_topic>/rfid/set_range</range_topic>
+        <tag_prefix>rfid_tag_</tag_prefix>
+        <max_range>2.0</max_range>
+        <update_rate>50.0</update_rate>
+      </plugin>
+    </model>
+
+    <model name="rfid_tag_alpha">
+      <static>true</static>
+      <pose>1.0 0 0 0 0 0</pose>
+      <link name="link"/>
+    </model>
+
+    <model name="rfid_tag_beta">
+      <static>true</static>
+      <pose>5.0 0 0 0 0 0</pose>
+      <link name="link"/>
+    </model>
+  </world>
+</sdf>
