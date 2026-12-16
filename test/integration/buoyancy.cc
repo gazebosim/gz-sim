@@ -1044,3 +1044,53 @@ TEST_F(BuoyancyTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetStateContamination))
   EXPECT_NEAR(postResetSinking400.Pos().Distance(baselineSinking400.Pos()),
       0.0, 0.05);
 }
+
+/////////////////////////////////////////////////
+// Verify that removing a buoyant model cleans up its cached state in
+// Buoyancy::PostUpdate without errors on subsequent steps.
+TEST_F(BuoyancyTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RemoveBuoyantModel))
+{
+  const std::string sdfStr = R"(
+<?xml version="1.0" ?>
+<sdf version="1.8">
+  <world name="default">
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-buoyancy-system"
+            name="gz::sim::systems::Buoyancy">
+      <uniform_fluid_density>1000</uniform_fluid_density>
+    </plugin>
+    <model name="buoyant_box">
+      <pose>0 0 -1 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>500</mass>
+        </inertial>
+        <collision name="collision">
+          <geometry>
+            <box><size>1 1 1</size></box>
+          </geometry>
+        </collision>
+      </link>
+    </model>
+  </world>
+</sdf>)";
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(sdfStr);
+  Server server(serverConfig);
+
+  server.Run(true, 100, false);
+  EXPECT_TRUE(server.HasEntity("buoyant_box"));
+
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto box = ecm->EntityByComponents(components::Name("buoyant_box"));
+    ASSERT_NE(kNullEntity, box);
+    ecm->RequestRemoveEntity(box);
+  }
+
+  server.Run(true, 100, false);
+  EXPECT_FALSE(server.HasEntity("buoyant_box"));
+}
