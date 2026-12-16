@@ -809,6 +809,13 @@ void SimulationRunner::StopWorkerThreads()
 /////////////////////////////////////////////////
 bool SimulationRunner::Run(const uint64_t _iterations)
 {
+  this->stopReceived = false;
+  return this->RunInternal(_iterations);
+}
+
+/////////////////////////////////////////////////
+bool SimulationRunner::RunInternal(const uint64_t _iterations)
+{
   // \todo(nkoenig) Systems will need a an update structure, such as
   // priorities, or a dependency chain.
   //
@@ -842,12 +849,17 @@ bool SimulationRunner::Run(const uint64_t _iterations)
       return true;
     }
   }
+  this->running = true;
+  if (this->stopReceived)
+  {
+    this->running = false;
+    return true;
+  }
+
   // Keep track of wall clock time. Only start the realTimeWatch if this
   // runner is not paused.
   if (!this->currentInfo.paused)
     this->realTimeWatch.Start();
-
-  this->running = true;
 
   // Create the world statistics publisher.
   if (!this->statsPub.Valid())
@@ -1314,7 +1326,7 @@ void SimulationRunner::LoadPlugins(const Entity _entity,
 /////////////////////////////////////////////////
 bool SimulationRunner::Running() const
 {
-  return this->running;
+  return this->running && !this->stopReceived;
 }
 
 /////////////////////////////////////////////////
@@ -1369,7 +1381,7 @@ void SimulationRunner::SetUpdatePeriod(
 void SimulationRunner::SetPaused(const bool _paused)
 {
   // Only update the realtime clock if Run() has been called.
-  if (this->running)
+  if (this->Running())
   {
     // Start or stop the realtime stopwatch based on _paused. We don't need to
     // check the stopwatch state here since the stopwatch class checks its
