@@ -357,6 +357,45 @@ TEST_P(SceneBroadcasterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(DeletedTopic))
 }
 
 /////////////////////////////////////////////////
+/// Test that removing only a link (not its model) publishes the link id.
+TEST_P(SceneBroadcasterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(DeletedLinkTopic))
+{
+  sim::ServerConfig serverConfig;
+  serverConfig.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
+                          "/test/worlds/shapes.sdf");
+  sim::Server server(serverConfig);
+
+  transport::Node node;
+  std::vector<msgs::UInt32_V> deletionMsgs;
+  std::function<void(const msgs::UInt32_V &)> collectMsgs =
+      [&deletionMsgs](const msgs::UInt32_V &_msg)
+      {
+        deletionMsgs.push_back(_msg);
+      };
+  node.Subscribe("/world/default/scene/deletion", collectMsgs);
+
+  auto modelId = server.EntityByName("cylinder");
+  auto linkId = server.EntityByName("cylinder_link");
+  ASSERT_TRUE(modelId.has_value());
+  ASSERT_TRUE(linkId.has_value());
+
+  server.Run(true, 1, false);
+  EXPECT_EQ(0u, deletionMsgs.size());
+
+  // Remove only the link, keep the model.
+  server.RequestRemoveEntity(linkId.value(), false);
+  server.Run(true, 10, false);
+
+  EXPECT_TRUE(server.HasEntity("cylinder"));
+  EXPECT_FALSE(server.HasEntity("cylinder_link"));
+
+  ASSERT_EQ(1u, deletionMsgs.size());
+  const auto &data = deletionMsgs.front().data();
+  EXPECT_NE(data.cend(),
+      std::find(data.cbegin(), data.cend(), linkId.value()));
+}
+
+/////////////////////////////////////////////////
 /// Test whether the scene is updated when a model is spawned.
 TEST_P(SceneBroadcasterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SpawnedModel))
 {
