@@ -15,6 +15,8 @@
  *
 */
 
+#include <QUrl>
+
 #include "VideoRecorder.hh"
 
 #include <gz/msgs/boolean.pb.h>

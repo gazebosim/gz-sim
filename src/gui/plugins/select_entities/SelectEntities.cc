@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <QQmlProperty>
+#include <QQuickItem>
 
 #include <gz/common/MouseEvent.hh>
 #include <gz/gui/Application.hh>
