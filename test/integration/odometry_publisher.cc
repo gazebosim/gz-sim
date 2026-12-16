@@ -899,12 +899,21 @@ TEST_P(OdometryPublisherTest,
 
   std::mutex mtx;
   std::vector<msgs::Odometry> odomMsgs;
+  bool afterReset{false};
   transport::Node node;
   node.Subscribe("/model/vehicle/odometry",
       std::function<void(const msgs::Odometry &)>(
           [&](const msgs::Odometry &_msg)
           {
             std::lock_guard<std::mutex> lock(mtx);
+            if (afterReset)
+            {
+              double t = static_cast<double>(_msg.header().stamp().sec()) +
+                  static_cast<double>(_msg.header().stamp().nsec()) * 1e-9;
+              // Ignore any in-flight pre-reset messages (t >= 0.3s).
+              if (t >= 0.3)
+                return;
+            }
             odomMsgs.push_back(_msg);
           }));
 
@@ -934,11 +943,12 @@ TEST_P(OdometryPublisherTest,
     ASSERT_FALSE(odomMsgs.empty());
     EXPECT_GT(odomMsgs.back().twist().linear().x(), 0.5);
     odomMsgs.clear();
+    afterReset = true;
   }
 
   drive = false;
   server.ResetAll();
-  server.Run(true, 500, false);
+  server.Run(true, 250, false);
 
   std::lock_guard<std::mutex> lock(mtx);
   ASSERT_FALSE(odomMsgs.empty());
