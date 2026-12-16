@@ -3,6 +3,9 @@ module(
     compatibility_level = 9,
 )
 
+# Must be declared before rules_cc so apple_support's Xcode/CLT C++ toolchain
+# registers first on macOS (allowing rules_rs to skip its hermetic macOS SDK).
+bazel_dep(name = "apple_support", version = "1.24.5")
 bazel_dep(name = "bazel_skylib", version = "1.7.1")
 bazel_dep(name = "buildifier_prebuilt", version = "8.2.1")
 bazel_dep(name = "eigen", version = "3.4.0.bcr.3")
@@ -11,10 +14,6 @@ bazel_dep(name = "protobuf", version = "30.1", repo_name = "com_google_protobuf"
 bazel_dep(name = "rules_cc", version = "0.2.0")
 bazel_dep(name = "rules_license", version = "1.0.0")
 bazel_dep(name = "rules_proto", version = "7.1.0")
-
-# Expose @rules_rust for the macOS SDKROOT flag in .bazelrc.
-bazel_dep(name = "rules_rs", version = "0.0.109", dev_dependency = True)
-
 bazel_dep(name = "tinyxml2", version = "10.0.0")
 
 # Gazebo Dependencies
@@ -30,6 +29,3 @@ bazel_dep(name = "gz-sensors", version = "10.1.1")
 bazel_dep(name = "gz-transport", version = "15.1.0")
 bazel_dep(name = "gz-utils", version = "4.0.0.bcr.1")
 bazel_dep(name = "sdformat", version = "16.1.0")
-
-rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust", dev_dependency = True)
-use_repo(rules_rust, "rules_rust")
