@@ -278,8 +278,16 @@ bool Server::Run(const bool _blocking, const uint64_t _iterations,
 
     if (!_blocking)
     {
-      this->dataPtr->runThread =
-        std::thread(&ServerPrivate::Run, this->dataPtr.get(), _iterations);
+      try
+      {
+        this->dataPtr->runThread =
+          std::thread(&ServerPrivate::Run, this->dataPtr.get(), _iterations);
+      }
+      catch (...)
+      {
+        this->dataPtr->running = false;
+        throw;
+      }
       return true;
     }
   }
