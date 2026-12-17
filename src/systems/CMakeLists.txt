@@ -7,7 +7,7 @@
 #              [PRIVATE_COMPILE_DEFS <definitions...>]
 #              [PRIVATE_COMPILE_OPTIONS <options...>])
 #
-# Add a system component to Gazebo.
+# Add a system plugin to Gazebo.
 #
 # <system> Required. Name of the system.
 #
@@ -60,9 +60,8 @@ function(gz_add_system system_name)
     list(APPEND build_targets ${object_target})
   endif()
 
-  gz_add_component(${system_name}
-    SOURCES ${sources}
-    GET_TARGET_NAME system_target)
+  set(system_target ${PROJECT_LIBRARY_TARGET_NAME}-${system_name})
+  add_library(${system_target} SHARED ${sources})
 
   list(APPEND build_targets ${system_target})
 
@@ -98,7 +97,7 @@ function(gz_add_system system_name)
     endif()
   endforeach()
 
-  # Note that plugins are currently being installed in 2 places. /lib and the plugin dir
+  # Install the system plugin into the plugin directory.
   install(TARGETS ${system_target} DESTINATION ${GZ_SIM_PLUGIN_RELATIVE_INSTALL_DIR})
 
   if(BUILD_TESTING AND gz_add_system_TEST_SOURCES)

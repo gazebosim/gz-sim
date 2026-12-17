@@ -17,6 +17,14 @@ release will remove the deprecated code.
     (`<lookup_current_x|y|z>`) no longer silences the current topic and
     `<default_current>`; the two are added. A world that set both relied
     on the topic being ignored and now sees their sum.
+  * **System plugins are no longer CMake/pkg-config components**: System
+    plugins are built and installed only as runtime plugins under
+    `lib/gz-sim-<version>/plugins`. Per-system `Export.hh` headers, CMake
+    component configs, and pkg-config files are no longer generated, and
+    system targets are no longer part of `gz-sim::all`. Projects that used
+    `find_package(gz-sim COMPONENTS <system>)` or `pkg-config gz-sim-<system>`
+    must stop and load systems at runtime. Only `rendering` and `gui` remain
+    CMake components.
 
 * **Hydrodynamics**
   * The Coriolis terms of the plugin's added mass (`<xDotU>` and the other
