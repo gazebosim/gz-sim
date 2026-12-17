@@ -1,0 +1,56 @@
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <world name="advanced_lift_drag_roll_rate">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>0</real_time_factor>
+    </physics>
+    <gravity>0 0 0</gravity>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+
+    <model name="fwd_x">
+      <link name="base_link">
+        <inertial>
+          <mass>1</mass>
+          <inertia>
+            <ixx>0.1</ixx>
+            <iyy>0.1</iyy>
+            <izz>0.1</izz>
+          </inertia>
+        </inertial>
+      </link>
+      <plugin filename="gz-sim-advanced-lift-drag-system"
+              name="gz::sim::systems::AdvancedLiftDrag">
+        <link_name>base_link</link_name>
+        <area>0.34</area>
+        <air_density>1.2041</air_density>
+        <AR>6.5</AR>
+        <eff>0.97</eff>
+        <Cellp>-0.5</Cellp>
+      </plugin>
+    </model>
+
+    <model name="fwd_y">
+      <link name="base_link">
+        <inertial>
+          <mass>1</mass>
+          <inertia>
+            <ixx>0.1</ixx>
+            <iyy>0.1</iyy>
+            <izz>0.1</izz>
+          </inertia>
+        </inertial>
+      </link>
+      <plugin filename="gz-sim-advanced-lift-drag-system"
+              name="gz::sim::systems::AdvancedLiftDrag">
+        <link_name>base_link</link_name>
+        <forward>0 1 0</forward>
+        <area>0.34</area>
+        <air_density>1.2041</air_density>
+        <AR>6.5</AR>
+        <eff>0.97</eff>
+        <Cellp>-0.5</Cellp>
+      </plugin>
+    </model>
+  </world>
+</sdf>
