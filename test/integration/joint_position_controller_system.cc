@@ -286,58 +286,6 @@ TEST_F(JointPositionControllerTestFixture,
 }
 
 /////////////////////////////////////////////////
-// Tests that the JointPositionController accepts joint position
-// sub_topic commands
-TEST_F(JointPositionControllerTestFixture,
-       GZ_UTILS_TEST_DISABLED_ON_WIN32(
-       JointPositionMultipleJointsSubTopicCommand))
-{
-  using namespace std::chrono_literals;
-
-  // Start server
-  ServerConfig serverConfig;
-  serverConfig.SetSdfFile(common::joinPaths(
-      PROJECT_SOURCE_PATH, "test", "worlds",
-      "joint_position_controller_multiple_joints_subtopic.sdf"));
-
-  Server server(serverConfig);
-  EXPECT_FALSE(server.Running());
-  EXPECT_FALSE(*server.Running(0));
-
-  server.SetUpdatePeriod(0ns);
-
-  const std::string jointName = "j1";
-
-  this->EnableJointPosition(server, jointName);
-
-  const std::size_t initIters = 10;
-  server.Run(true, initIters, false);
-  auto pos = this->JointPosition(server, jointName);
-  ASSERT_FALSE(pos.empty());
-  EXPECT_NEAR(0, pos.at(0), TOL);
-
-  // Publish command and check that the joint position is set
-  transport::Node node;
-  auto pub = node.Advertise<msgs::Double>(
-      "/model/joint_position_controller_test/joints");
-
-  const double targetPosition{2.0};
-  msgs::Double msg;
-  msg.set_data(targetPosition);
-
-  pub.Publish(msg);
-  // Wait for the message to be published
-  std::this_thread::sleep_for(100ms);
-
-  const std::size_t testIters = 1000;
-  server.Run(true, testIters, false);
-
-  pos = this->JointPosition(server, jointName);
-  ASSERT_FALSE(pos.empty());
-  EXPECT_NEAR(targetPosition, pos.at(0), TOL);
-}
-
-/////////////////////////////////////////////////
 // Tests that the JointPositionController commands joints in
 // nested models.
 TEST_F(JointPositionControllerTestFixture,

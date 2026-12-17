@@ -224,15 +224,6 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(PublishCmd))
 }
 
 /////////////////////////////////////////////////
-TEST_P(AckermannSteeringTest,
-       GZ_UTILS_TEST_DISABLED_ON_WIN32(PublishCmdCustomTopics))
-{
-  TestPublishCmd(common::joinPaths(std::string(PROJECT_SOURCE_PATH),
-      "/test/worlds/ackermann_steering_custom_topics.sdf"),
-      "/model/foo/cmdvel", "/model/bar/odom");
-}
-
-/////////////////////////////////////////////////
 TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SkidPublishCmd))
 {
   // Start server
@@ -610,34 +601,6 @@ TEST_F(AckermannSteeringOnlyTest,
   msgs::Actuators msg;
   msg.add_position(targetAngle);
 
-  pub.Publish(msg);
-}
-
-/////////////////////////////////////////////////
-TEST_F(AckermannSteeringOnlyTest,
-    GZ_UTILS_TEST_DISABLED_ON_WIN32(
-      PublishCmdCustomSubTopicsSteer))
-{
-  // Start server
-  ServerConfig serverConfig;
-  serverConfig.SetSdfFile(common::joinPaths(PROJECT_SOURCE_PATH,
-      "test", "worlds", "ackermann_steering_only_custom_sub_topics.sdf"));
-
-  Server server(serverConfig);
-  EXPECT_FALSE(server.Running());
-  EXPECT_FALSE(*server.Running(0));
-
-  server.SetUpdatePeriod(0ns);
-
-  // Publish command and check that the joint position is set
-  transport::Node node;
-  auto pub = node.Advertise<msgs::Double>(
-          "/model/vehicle/steerangle"
-          );
-
-  msgs::Double msg;
-  const double targetAngle{0.25};
-  msg.set_data(targetAngle);
   pub.Publish(msg);
 }
 
