@@ -95,12 +95,8 @@ void JointStatePublisher::Configure(
     }
   }
 
-  // Advertise the state topic
-  // Sets to provided topic if available
-  if (_sdf->HasElement("topic"))
-  {
-    this->topic = _sdf->Get<std::string>("topic");
-  }
+  // Keep the plugin SDF to resolve the topic later, in ::PostUpdate.
+  this->sdf = _sdf;
 
   const double updateRate = _sdf->Get<double>("update_rate", 0.0).first;
   if (updateRate < 0)
@@ -174,39 +170,36 @@ void JointStatePublisher::PostUpdate(const UpdateInfo &_info,
   // because the World is not guaranteed to be accessible.
   if (!this->modelPub)
   {
-    std::string worldName;
+    // Configure returns early if the system isn't attached to a model.
+    if (!this->sdf)
+      return;
 
-    // Get the parent entity, which is the world.
-    const auto *parentEntity =
-      _ecm.Component<components::ParentEntity>(this->model.Entity());
-    if (parentEntity)
+    TopicNameOptions topicOptions;
+    topicOptions.sdfElementName = "topic";
+    topicOptions.topicNamespace = scopedNamespace(_ecm, this->model.Entity());
+    topicOptions.defaultTopicPrefix =
+        topicFromScopedName(this->model.Entity(), _ecm, false);
+    topicOptions.defaultTopicSuffix = "joint_state";
+
+    const std::string topic = resolvedTopicName(this->sdf, topicOptions);
+    if (topic.empty())
     {
-      worldName = _ecm.Component<components::Name>(
-          parentEntity->Data())->Data();
-
-      // if topic not set it will be empty
-      std::vector<std::string> topics;
-      // this helps avoid unecesarry invalid topic error
-      if (!this->topic.empty())
-      {
-        topics.push_back(this->topic);
-      }
-      std::string topicStr =
-          topicFromScopedName(this->model.Entity(), _ecm, false) +
-          "/joint_state";
-      topics.push_back(topicStr);
-
-      this->topic = validTopic(topics);
-      if (this->topic.empty())
-      {
-        gzerr << "No valid topics for JointStatePublisher could be found."
-          << "Make sure World/Model name doesn't contain invalid characters.\n";
-        return;
-      }
-
-      this->modelPub = std::make_unique<transport::Node::Publisher>(
-          this->node.Advertise<msgs::Model>(this->topic));
+      gzerr << "JointStatePublisher failed to find a valid topic. "
+            << "Check the <topic> and the namespace attribute in the SDF."
+            << std::endl;
+      return;
     }
+
+    this->resolvedTopicNames.jointStateTopic = topic;
+    this->modelPub = std::make_unique<transport::Node::Publisher>(
+        this->node.Advertise<msgs::Model>(topic));
+    if (!*this->modelPub)
+    {
+      this->modelPub.reset();
+      return;
+    }
+    gzmsg << "JointStatePublisher publishing joint states on ["
+          << topic << "]" << std::endl;
   }
 
   // Skip if we couldn't create the publisher.
@@ -335,6 +328,12 @@ void JointStatePublisher::PostUpdate(const UpdateInfo &_info,
 
   // Publish the message.
   this->modelPub->Publish(msg);
+}
+
+//////////////////////////////////////////////////
+JointStatePublisher::TopicNames JointStatePublisher::ResolvedTopicNames() const
+{
+  return this->resolvedTopicNames;
 }
 
 //////////////////////////////////////////////////
