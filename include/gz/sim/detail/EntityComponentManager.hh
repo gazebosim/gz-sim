@@ -226,9 +226,12 @@ std::vector<Entity> EntityComponentManager::EntitiesByComponents(
   auto findMatches = [&](const auto &iterable)
   {
     std::vector<Entity> result;
+    // Compare tuples instead of folding over _desiredComponents in the inner
+    // lambda: MSVC 19.29 at C++20 loses the captured pack there.
+    const auto desired = std::forward_as_tuple(_desiredComponents...);
     iterable.each([&](auto e, const auto &... comp)
     {
-      if (((comp == _desiredComponents) && ...))
+      if (std::forward_as_tuple(comp...) == desired)
         result.push_back(e);
     });
     return result;
