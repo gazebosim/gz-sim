@@ -103,42 +103,45 @@ namespace gz
       using ForceRender = gz::common::EventT<void(void),
           struct ForceRenderTag>;
 
-      /// \brief While anything is connected to the PreRender, Render or
-      /// PostRender events, the Sensors system renders a frame on every
-      /// iteration, because the callbacks may need to be called on every
-      /// iteration. A system that only needs the frames that it requests
-      /// with ForceRender can connect to this event and add to the count
-      /// the number of its connections to those three events. When all of
-      /// them are counted this way, the Sensors system renders only when a
-      /// sensor is due or a frame is requested with ForceRender. The
-      /// callbacks are still called in every frame that is rendered.
+      /// \brief Like PreRender, but connecting to it doesn't make the Sensors
+      /// system render on every iteration.
       ///
-      /// Keep the count equal to the connections that the system has at that
-      /// moment, for example if it disconnects from one of those events. The
-      /// Sensors system only compares the totals, so counting connections that
-      /// don't exist can leave other systems without the frames they need.
+      /// While anything is connected to the PreRender, Render or PostRender
+      /// events, the Sensors system renders a frame on every iteration,
+      /// because those callbacks may need to be called on every iteration. A
+      /// system that only needs the frames that it requests with ForceRender
+      /// connects to OnDemandPreRender, OnDemandRender and OnDemandPostRender
+      /// instead. They are emitted in the rendering thread in every frame
+      /// that is rendered, whoever asked for it, right after PreRender,
+      /// Render and PostRender.
       ///
-      /// The Sensors system emits this event in the simulation thread, on
-      /// every iteration in which something is connected to the render
-      /// events.
+      /// The Sensors system decides whether to render in its PostUpdate, so
+      /// request the frame with ForceRender in PreUpdate or Update. A request
+      /// made in PostUpdate may come after that decision, and is then served
+      /// in the next iteration. The frame may also start before the
+      /// requesting system's PostUpdate of the same iteration runs, so data
+      /// passed from PostUpdate to the rendering thread should carry the
+      /// simulation time of its iteration, to match it with the frame's
+      /// gz::rendering::Scene::Time() in the callbacks.
       ///
-      /// The Sensors system decides whether to render in its PostUpdate,
-      /// so request the frame with ForceRender in PreUpdate: a request made
-      /// in PostUpdate may come after that decision. The frame may also
-      /// start before the requesting system's PostUpdate of the same
-      /// iteration runs, because PostUpdate calls run in sequence or in
-      /// parallel. Data passed from PostUpdate to the rendering thread
-      /// should carry the simulation time of its iteration, to match it with
-      /// the frame's rendering::Scene::Time() in the render callbacks.
-      ///
-      /// For example, for a system connected to PreRender and PostRender:
+      /// For example:
       /// \code
-      /// this->onDemandConn =
-      ///     _eventMgr.Connect<gz::sim::events::OnDemandRenderConnections>(
-      ///     [](unsigned int &_count) { _count += 2u; });
+      /// this->preRenderConn =
+      ///     _eventMgr.Connect<gz::sim::events::OnDemandPreRender>(
+      ///     std::bind(&MySystem::OnPreRender, this));
       /// \endcode
-      using OnDemandRenderConnections = gz::common::EventT<
-          void(unsigned int &), struct OnDemandRenderConnectionsTag>;
+      using OnDemandPreRender = gz::common::EventT<void(void),
+          struct OnDemandPreRenderTag>;
+
+      /// \brief Like Render, but connecting to it doesn't make the Sensors
+      /// system render on every iteration. See OnDemandPreRender.
+      using OnDemandRender = gz::common::EventT<void(void),
+          struct OnDemandRenderTag>;
+
+      /// \brief Like PostRender, but connecting to it doesn't make the
+      /// Sensors system render on every iteration. See OnDemandPreRender.
+      using OnDemandPostRender = gz::common::EventT<void(void),
+          struct OnDemandPostRenderTag>;
       }
     }  // namespace events
   }  // namespace sim

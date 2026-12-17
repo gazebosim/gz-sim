@@ -197,8 +197,8 @@ class FrameCounter:
   public ISystemPreUpdate
 {
   /// \brief Constructor
-  /// \param[in] _onDemand Count the connections to the render events as
-  /// on-demand connections
+  /// \param[in] _onDemand Connect to the OnDemand* render events instead of
+  /// the PreRender, Render and PostRender events
   /// \param[in] _requestPeriod Ask for a frame on the iterations that are
   /// multiples of this, or never if 0.
   public: FrameCounter(bool _onDemand, uint64_t _requestPeriod)
@@ -211,15 +211,21 @@ class FrameCounter:
       EntityComponentManager &, EventManager &_eventMgr) override
   {
     this->eventMgr = &_eventMgr;
-    this->preRenderConn = _eventMgr.Connect<events::PreRender>([] {});
-    this->renderConn = _eventMgr.Connect<events::Render>([] {});
-    this->postRenderConn = _eventMgr.Connect<events::PostRender>(
-        [this] { ++this->frames; });
+    auto countFrame = [this] { ++this->frames; };
     if (this->onDemand)
     {
-      this->onDemandConn =
-          _eventMgr.Connect<events::OnDemandRenderConnections>(
-          [](unsigned int &_count) { _count += 3u; });
+      this->preRenderConn =
+          _eventMgr.Connect<events::OnDemandPreRender>([] {});
+      this->renderConn = _eventMgr.Connect<events::OnDemandRender>([] {});
+      this->postRenderConn =
+          _eventMgr.Connect<events::OnDemandPostRender>(countFrame);
+    }
+    else
+    {
+      this->preRenderConn = _eventMgr.Connect<events::PreRender>([] {});
+      this->renderConn = _eventMgr.Connect<events::Render>([] {});
+      this->postRenderConn =
+          _eventMgr.Connect<events::PostRender>(countFrame);
     }
   }
 
@@ -242,25 +248,6 @@ class FrameCounter:
   private: common::ConnectionPtr preRenderConn;
   private: common::ConnectionPtr renderConn;
   private: common::ConnectionPtr postRenderConn;
-  private: common::ConnectionPtr onDemandConn;
-};
-
-/// \brief Counts on-demand connections to the render events that it doesn't
-/// have.
-class WrongOnDemandCount:
-  public System,
-  public ISystemConfigure
-{
-  public: void Configure(const Entity &,
-      const std::shared_ptr<const sdf::Element> &,
-      EntityComponentManager &, EventManager &_eventMgr) override
-  {
-    this->onDemandConn =
-        _eventMgr.Connect<events::OnDemandRenderConnections>(
-        [](unsigned int &_count) { _count += 10u; });
-  }
-
-  private: common::ConnectionPtr onDemandConn;
 };
 
 /// \brief Server with the Sensors system on an empty world
@@ -322,8 +309,8 @@ TEST_F(ServerFixture,
 }
 
 /////////////////////////////////////////////////
-// Systems that count their connections as on-demand only get the frames
-// that they ask for, even if no sensor is due.
+// Systems connected to the on-demand render events only get the frames
+// that they ask for, in a world without sensors.
 TEST_F(ServerFixture,
     GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsRenderWhenRequested))
 {
@@ -339,8 +326,7 @@ TEST_F(ServerFixture,
 }
 
 /////////////////////////////////////////////////
-// On-demand connections don't stop other connections from getting a frame
-// on every iteration.
+// On-demand connections get every frame that other connections force.
 TEST_F(ServerFixture,
     GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsKeepOtherConnections))
 {
@@ -358,16 +344,14 @@ TEST_F(ServerFixture,
 }
 
 /////////////////////////////////////////////////
-// If systems count more on-demand connections than there are, every
-// connection gets a frame on every iteration.
+// A request made while the previous frame is being rendered gets its own
+// frame.
 TEST_F(ServerFixture,
-    GZ_UTILS_TEST_DISABLED_ON_MAC(WrongOnDemandCountRendersEveryIteration))
+    GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsRequestEveryIteration))
 {
   auto server = emptyWorldWithSensors();
-  auto counter = std::make_shared<FrameCounter>(false, 10u);
+  auto counter = std::make_shared<FrameCounter>(true, 1u);
   ASSERT_TRUE(server->AddSystem(counter).value_or(false));
-  ASSERT_TRUE(server->AddSystem(
-      std::make_shared<WrongOnDemandCount>()).value_or(false));
 
   const uint64_t before = warmUp(*server, *counter);
   ASSERT_GT(before, 0u) << "Rendering did not start";
