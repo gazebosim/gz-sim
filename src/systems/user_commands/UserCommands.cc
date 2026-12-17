@@ -92,6 +92,7 @@
 #include "gz/sim/components/Sensor.hh"
 #include "gz/sim/components/VisualCmd.hh"
 #include "gz/sim/components/WheelSlipCmd.hh"
+#include "../../MeshInertiaCalculator.hh"
 
 using namespace gz;
 using namespace sim;
@@ -944,12 +945,12 @@ bool CreateCommand::CreateFromMsg(const msgs::EntityFactory &_createMsg,
   {
     case msgs::EntityFactory::kSdf:
     {
-      errors = root.LoadSdfString(_createMsg.sdf());
+      errors = root.LoadSdfString(_createMsg.sdf(), MeshInertiaParserConfig());
       break;
     }
     case msgs::EntityFactory::kSdfFilename:
     {
-      errors = root.Load(_createMsg.sdf_filename());
+      errors = root.Load(_createMsg.sdf_filename(), MeshInertiaParserConfig());
       break;
     }
     case msgs::EntityFactory::kModel:
