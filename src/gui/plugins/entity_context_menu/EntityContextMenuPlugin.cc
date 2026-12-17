@@ -20,7 +20,8 @@
 #include <memory>
 #include <utility>
 
-#include <QtQml>
+#include <QQmlEngine>
+#include <QQuickItem>
 
 #include <gz/common/Console.hh>
 

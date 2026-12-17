@@ -18,8 +18,11 @@
 
 #include <gtest/gtest.h>
 
-#include <gz/msgs/double.pb.h>
+#include <string>
+#include <vector>
+
 #include <gz/msgs/actuators.pb.h>
+#include <gz/msgs/double.pb.h>
 
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
@@ -32,12 +35,10 @@
 #include "gz/sim/components/Name.hh"
 
 #include "gz/sim/Server.hh"
-#include "gz/sim/SystemLoader.hh"
 #include "gz/sim/Util.hh"
 
 #include "test_config.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 #define TOL 1e-4
@@ -49,6 +50,78 @@ using namespace sim;
 class JointPositionControllerTestFixture
   : public InternalFixture<::testing::Test>
 {
+  /// \brief Enable position checks for joints by name.
+  /// \param[in] _server Server instance.
+  /// \param[in] _jointName Name of the joint.
+  public: void EnableJointPosition(
+      Server &_server, const std::string &_jointName)
+  {
+    auto ecm = _server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    ecm->Each<components::Joint, components::Name>(
+        [&](const Entity &_joint,
+            const components::Joint *,
+            const components::Name *_name) -> bool
+        {
+          if (_name->Data() == _jointName)
+          {
+            if (!ecm->Component<components::JointPosition>(_joint))
+            {
+              ecm->CreateComponent(_joint, components::JointPosition());
+            }
+          }
+          return true;
+        });
+  }
+
+  /// \brief Get the current position of a joint.
+  /// \param[in] _server Server instance.
+  /// \param[in] _jointName Name or scoped name of the joint.
+  /// \param[in] _modelName Optional parent model name.
+  /// \return Vector of position values for the joint.
+  public: std::vector<double> JointPosition(
+      Server &_server,
+      const std::string &_jointName,
+      const std::string &_modelName = "")
+  {
+    auto ecm = _server.EcmScope();
+    EXPECT_TRUE(ecm.Valid());
+    if (!ecm.Valid())
+      return {};
+
+    Entity joint{kNullEntity};
+    if (!_modelName.empty())
+    {
+      Entity model = ecm->EntityByComponents(
+          components::Model(), components::Name(_modelName));
+      EXPECT_NE(kNullEntity, model);
+      if (model == kNullEntity)
+        return {};
+
+      auto entities = entitiesFromScopedName(_jointName, *ecm, model);
+      EXPECT_FALSE(entities.empty());
+      if (entities.empty())
+        return {};
+
+      joint = *entities.begin();
+    }
+    else
+    {
+      joint = ecm->EntityByComponents(
+          components::Joint(), components::Name(_jointName));
+    }
+
+    EXPECT_NE(kNullEntity, joint);
+    if (joint == kNullEntity)
+      return {};
+
+    auto posComp = ecm->Component<components::JointPosition>(joint);
+    EXPECT_NE(nullptr, posComp);
+    if (!posComp)
+      return {};
+
+    return posComp->Data();
+  }
 };
 
 /////////////////////////////////////////////////
@@ -73,42 +146,13 @@ TEST_F(JointPositionControllerTestFixture,
 
   const std::string jointName = "j1";
 
-  test::Relay testSystem;
-  std::vector<double> currentPosition;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto joint = _ecm.EntityByComponents(components::Joint(),
-                                             components::Name(jointName));
-        // Create a JointPosition component if it doesn't exist. This signals
-        // physics system to populate the component
-        if (nullptr == _ecm.Component<components::JointPosition>(joint))
-        {
-          _ecm.CreateComponent(joint, components::JointPosition());
-        }
-      });
-
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Joint, components::Name,
-                  components::JointPosition>(
-            [&](const Entity &,
-                const components::Joint *,
-                const components::Name *_name,
-                const components::JointPosition *_position) -> bool
-            {
-              EXPECT_EQ(_name->Data(), jointName);
-              currentPosition = _position->Data();
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  this->EnableJointPosition(server, jointName);
 
   const std::size_t initIters = 10;
   server.Run(true, initIters, false);
-  EXPECT_NEAR(0, currentPosition.at(0), TOL);
+  auto pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(0, pos.at(0), TOL);
 
   // Publish command and check that the joint position is set
   transport::Node node;
@@ -124,9 +168,11 @@ TEST_F(JointPositionControllerTestFixture,
   std::this_thread::sleep_for(100ms);
 
   const std::size_t testIters = 1000;
-  server.Run(true, testIters , false);
+  server.Run(true, testIters, false);
 
-  EXPECT_NEAR(targetPosition, currentPosition.at(0), TOL);
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(targetPosition, pos.at(0), TOL);
 }
 
 /////////////////////////////////////////////////
@@ -151,42 +197,13 @@ TEST_F(JointPositionControllerTestFixture,
 
   const std::string jointName = "j1";
 
-  test::Relay testSystem;
-  std::vector<double> currentPosition;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto joint = _ecm.EntityByComponents(components::Joint(),
-                                             components::Name(jointName));
-        // Create a JointPosition component if it doesn't exist. This signals
-        // physics system to populate the component
-        if (nullptr == _ecm.Component<components::JointPosition>(joint))
-        {
-          _ecm.CreateComponent(joint, components::JointPosition());
-        }
-      });
-
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Joint, components::Name,
-                  components::JointPosition>(
-            [&](const Entity &,
-                const components::Joint *,
-                const components::Name *_name,
-                const components::JointPosition *_position) -> bool
-            {
-              EXPECT_EQ(_name->Data(), jointName);
-              currentPosition = _position->Data();
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  this->EnableJointPosition(server, jointName);
 
   const std::size_t initIters = 10;
   server.Run(true, initIters, false);
-  EXPECT_NEAR(0, currentPosition.at(0), TOL);
+  auto pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(0, pos.at(0), TOL);
 
   // Publish command and check that the joint position is set
   transport::Node node;
@@ -202,9 +219,11 @@ TEST_F(JointPositionControllerTestFixture,
   std::this_thread::sleep_for(100ms);
 
   const std::size_t testIters = 3000;
-  server.Run(true, testIters , false);
+  server.Run(true, testIters, false);
 
-  EXPECT_NEAR(targetPosition, currentPosition.at(0), TOL);
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(targetPosition, pos.at(0), TOL);
 }
 
 /////////////////////////////////////////////////
@@ -228,49 +247,22 @@ TEST_F(JointPositionControllerTestFixture,
 
   const std::string jointName = "j1";
 
-  test::Relay testSystem;
-  std::vector<double> currentPosition;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto joint = _ecm.EntityByComponents(components::Joint(),
-                                             components::Name(jointName));
-        // Create a JointPosition component if it doesn't exist. This signals
-        // physics system to populate the component
-        if (nullptr == _ecm.Component<components::JointPosition>(joint))
-        {
-          _ecm.CreateComponent(joint, components::JointPosition());
-        }
-      });
-
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Joint, components::Name,
-                  components::JointPosition>(
-            [&](const Entity &,
-                const components::Joint *,
-                const components::Name *_name,
-                const components::JointPosition *_position) -> bool
-            {
-              if (_name->Data() == jointName)
-                currentPosition = _position->Data();
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  this->EnableJointPosition(server, jointName);
 
   // joint pos starts at 0
   const std::size_t initIters = 1;
   server.Run(true, initIters, false);
-  EXPECT_NEAR(0, currentPosition.at(0), TOL);
+  auto pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(0, pos.at(0), TOL);
 
   // joint moves to initial_position at -2.0
   const std::size_t initPosIters = 1;
   server.Run(true, initPosIters, false);
   double expectedInitialPosition = -2.0;
-  EXPECT_NEAR(expectedInitialPosition, currentPosition.at(0), TOL);
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(expectedInitialPosition, pos.at(0), TOL);
 
   // Publish command and check that the joint position is set
   transport::Node node;
@@ -288,9 +280,10 @@ TEST_F(JointPositionControllerTestFixture,
   const std::size_t testIters = 1;
   server.Run(true, testIters, false);
 
-  EXPECT_NEAR(targetPosition, currentPosition.at(0), TOL);
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(targetPosition, pos.at(0), TOL);
 }
-
 
 /////////////////////////////////////////////////
 // Tests that the JointPositionController accepts joint position
@@ -315,42 +308,13 @@ TEST_F(JointPositionControllerTestFixture,
 
   const std::string jointName = "j1";
 
-  test::Relay testSystem;
-  std::vector<double> currentPosition;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto joint = _ecm.EntityByComponents(components::Joint(),
-                                             components::Name(jointName));
-        // Create a JointPosition component if it doesn't exist. This signals
-        // physics system to populate the component
-        if (nullptr == _ecm.Component<components::JointPosition>(joint))
-        {
-          _ecm.CreateComponent(joint, components::JointPosition());
-        }
-      });
-
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Joint, components::Name,
-                  components::JointPosition>(
-            [&](const Entity &,
-                const components::Joint *,
-                const components::Name *_name,
-                const components::JointPosition *_position) -> bool
-            {
-              EXPECT_EQ(_name->Data(), jointName);
-              currentPosition = _position->Data();
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  this->EnableJointPosition(server, jointName);
 
   const std::size_t initIters = 10;
   server.Run(true, initIters, false);
-  EXPECT_NEAR(0, currentPosition.at(0), TOL);
+  auto pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(0, pos.at(0), TOL);
 
   // Publish command and check that the joint position is set
   transport::Node node;
@@ -366,9 +330,11 @@ TEST_F(JointPositionControllerTestFixture,
   std::this_thread::sleep_for(100ms);
 
   const std::size_t testIters = 1000;
-  server.Run(true, testIters , false);
+  server.Run(true, testIters, false);
 
-  EXPECT_NEAR(targetPosition, currentPosition.at(0), TOL);
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(targetPosition, pos.at(0), TOL);
 }
 
 /////////////////////////////////////////////////
@@ -397,68 +363,18 @@ TEST_F(JointPositionControllerTestFixture,
   const std::string jointName = "rotor_joint";
   const std::string scopedJointName = "model21::rotor_joint";
 
-  test::Relay testSystem;
-  std::vector<double> joint2Position;
-  std::vector<double> joint21Position;
-  testSystem.OnPreUpdate(
-      [&](const sim::UpdateInfo &, sim::EntityComponentManager &_ecm)
-      {
-        // Create a JointPosition component if it doesn't exist.
-        _ecm.Each<components::Joint, components::Name>(
-            [&](const gz::sim::Entity &_joint,
-                const components::Joint *,
-                const components::Name *_name) -> bool
-            {
-              if (_name->Data() == jointName)
-              {
-                _ecm.CreateComponent(_joint, components::JointPosition());
-              }
-              return true;
-            });
-      });
-
-  testSystem.OnPostUpdate([&](const sim::UpdateInfo &,
-                              const sim::EntityComponentManager &_ecm)
-      {
-        // Retrieve the parent model.
-        Entity model{kNullEntity};
-        _ecm.Each<components::Model,
-                  components::Name>(
-            [&](const gz::sim::Entity &_entity,
-                const components::Model *,
-                const components::Name *_name) -> bool
-            {
-              if (_name->Data() == modelName)
-              {
-                model = _entity;
-              }
-              return true;
-            });
-
-        // joint2
-        {
-          auto entities = entitiesFromScopedName(jointName, _ecm, model);
-          Entity joint = *entities.begin();
-          auto posComp = _ecm.Component<components::JointPosition>(joint);
-          joint2Position = posComp->Data();
-        }
-
-        // joint21
-        {
-          auto entities = entitiesFromScopedName(scopedJointName, _ecm, model);
-          Entity joint = *entities.begin();
-          auto posComp = _ecm.Component<components::JointPosition>(joint);
-          joint21Position = posComp->Data();
-        }
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  this->EnableJointPosition(server, jointName);
 
   // joint pos starts at 0
   const std::size_t initIters = 1;
   server.Run(true, initIters, false);
-  EXPECT_NEAR(0, joint2Position.at(0), TOL);
-  EXPECT_NEAR(0, joint21Position.at(0), TOL);
+
+  auto joint2Pos = this->JointPosition(server, jointName, modelName);
+  auto joint21Pos = this->JointPosition(server, scopedJointName, modelName);
+  ASSERT_FALSE(joint2Pos.empty());
+  ASSERT_FALSE(joint21Pos.empty());
+  EXPECT_NEAR(0, joint2Pos.at(0), TOL);
+  EXPECT_NEAR(0, joint21Pos.at(0), TOL);
 
   // Publish command and check that the joint position is set
   transport::Node node;
@@ -474,13 +390,17 @@ TEST_F(JointPositionControllerTestFixture,
   std::this_thread::sleep_for(100ms);
 
   const std::size_t testIters = 1000;
-  server.Run(true, testIters , false);
+  server.Run(true, testIters, false);
 
   // joint2 should not move
-  EXPECT_NEAR(0, joint2Position.at(0), TOL);
+  joint2Pos = this->JointPosition(server, jointName, modelName);
+  ASSERT_FALSE(joint2Pos.empty());
+  EXPECT_NEAR(0, joint2Pos.at(0), TOL);
 
   // joint21 should be at target position
-  EXPECT_NEAR(targetPosition, joint21Position.at(0), TOL);
+  joint21Pos = this->JointPosition(server, scopedJointName, modelName);
+  ASSERT_FALSE(joint21Pos.empty());
+  EXPECT_NEAR(targetPosition, joint21Pos.at(0), TOL);
 }
 
 /////////////////////////////////////////////////
@@ -504,49 +424,22 @@ TEST_F(JointPositionControllerTestFixture,
 
   const std::string jointName = "j2";
 
-  test::Relay testSystem;
-  std::vector<double> currentPosition;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto joint = _ecm.EntityByComponents(components::Joint(),
-                                             components::Name(jointName));
-        // Create a JointPosition component if it doesn't exist. This signals
-        // physics system to populate the component
-        if (nullptr == _ecm.Component<components::JointPosition>(joint))
-        {
-          _ecm.CreateComponent(joint, components::JointPosition());
-        }
-      });
-
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Joint, components::Name,
-                  components::JointPosition>(
-            [&](const Entity &,
-                const components::Joint *,
-                const components::Name *_name,
-                const components::JointPosition *_position) -> bool
-            {
-              if(_name->Data() == jointName)
-                currentPosition = _position->Data();
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  this->EnableJointPosition(server, jointName);
 
   // joint pos starts at 0
   const std::size_t initIters = 1;
   server.Run(true, initIters, false);
-  EXPECT_NEAR(0, currentPosition.at(0), TOL);
+  auto pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(0, pos.at(0), TOL);
 
   // joint moves to initial_position at -2.0
   const std::size_t initPosIters = 2;
   server.Run(true, initPosIters, false);
   double expectedInitialPosition = -2.0;
-  EXPECT_NEAR(expectedInitialPosition, currentPosition.at(0), TOL);
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(expectedInitialPosition, pos.at(0), TOL);
 
   // Publish command and check that the joint position is set
   transport::Node node;
@@ -559,7 +452,8 @@ TEST_F(JointPositionControllerTestFixture,
 
   int sleep{0};
   int maxSleep{30};
-  for (; !pub.HasConnections() && sleep < maxSleep; ++sleep) {
+  for (; !pub.HasConnections() && sleep < maxSleep; ++sleep)
+  {
     std::this_thread::sleep_for(100ms);
   }
 
@@ -569,13 +463,17 @@ TEST_F(JointPositionControllerTestFixture,
   std::this_thread::sleep_for(1ms);
 
   const std::size_t testInitialIters = 1;
-  server.Run(true, testInitialIters , false);
+  server.Run(true, testInitialIters, false);
 
   // We should not have reached our target yet.
-  EXPECT_GT(fabs(currentPosition.at(0) - targetPosition), TOL);
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_GT(fabs(pos.at(0) - targetPosition), TOL);
 
   // Eventually reach target
   const std::size_t testIters = 1000;
-  server.Run(true, testIters , false);
-  EXPECT_NEAR(currentPosition.at(0), targetPosition, TOL);
+  server.Run(true, testIters, false);
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(pos.at(0), targetPosition, TOL);
 }
