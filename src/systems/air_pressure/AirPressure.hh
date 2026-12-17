@@ -18,6 +18,8 @@
 #define GZ_SIM_SYSTEMS_AIRPRESSURE_HH_
 
 #include <memory>
+#include <string>
+#include <gz/sim/Entity.hh>
 #include <gz/sim/config.hh>
 #include <gz/sim/System.hh>
 
@@ -54,6 +56,11 @@ namespace systems
     /// Documentation inherited
     public: void PostUpdate(const UpdateInfo &_info,
                             const EntityComponentManager &_ecm) final;
+
+    /// \brief Get the resolved frame ID of a created sensor.
+    /// \param[in] _entity Sensor entity.
+    /// \return Frame ID, or an empty string if the sensor does not exist.
+    public: std::string ResolvedFrameId(Entity _entity) const;
 
     /// \brief Private data pointer.
     private: std::unique_ptr<AirPressurePrivate> dataPtr;
