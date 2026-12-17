@@ -1201,10 +1201,29 @@ math::AxisAlignedBox transformAxisAlignedBox(
   const math::AxisAlignedBox & _aabb,
   const math::Pose3d & _pose)
 {
-  return math::AxisAlignedBox(
-    _pose.CoordPositionAdd(_aabb.Min()),
-    _pose.CoordPositionAdd(_aabb.Max())
-  );
+  const auto &min = _aabb.Min();
+  const auto &max = _aabb.Max();
+  if (!min.IsFinite() || !max.IsFinite() || min.X() > max.X() ||
+      min.Y() > max.Y() || min.Z() > max.Z())
+  {
+    // Preserve the existing result for empty or invalid boxes.
+    return math::AxisAlignedBox(_pose.CoordPositionAdd(min),
+        _pose.CoordPositionAdd(max));
+  }
+
+  math::AxisAlignedBox result;
+  for (const double x : {min.X(), max.X()})
+  {
+    for (const double y : {min.Y(), max.Y()})
+    {
+      for (const double z : {min.Z(), max.Z()})
+      {
+        const auto corner = _pose.CoordPositionAdd(math::Vector3d(x, y, z));
+        result.Merge(math::AxisAlignedBox(corner, corner));
+      }
+    }
+  }
+  return result;
 }
 
 const std::string &staticPluginPrefixStr()
