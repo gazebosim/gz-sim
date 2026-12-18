@@ -25,11 +25,13 @@
 #include <gz/msgs/serialized_map.pb.h>
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
 #ifndef __APPLE__
 #include <filesystem>
 #endif
 #include <numeric>
+#include <regex>
 #include <string>
 
 #include <gz/common/Console.hh>
@@ -51,6 +53,7 @@
 
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/LogPlaybackStatistics.hh"
+#include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/Server.hh"
 #include "gz/sim/ServerConfig.hh"
@@ -1733,4 +1736,99 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RecordPeriod))
   this->RemoveLogsDir();
   this->CreateLogsDir();
 #endif
+}
+
+//////////////////////////////////////////////////
+TEST_F(LogSystemTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(RecordRemovalBetweenSamples))
+{
+  this->CreateLogsDir();
+
+  constexpr unsigned int playbackIterations = 180u;
+  Entity removed = kNullEntity;
+  {
+    ServerConfig config;
+    config.SetSdfString(R"(
+      <sdf version="1.11">
+        <world name="record_removal">
+          <physics name="fast" type="dart">
+            <max_step_size>0.001</max_step_size>
+            <real_time_factor>0</real_time_factor>
+          </physics>
+          <plugin filename="gz-sim-physics-system"
+                  name="gz::sim::systems::Physics"/>
+          <model name="remove_me">
+            <pose>0 0 10 0 0 0</pose>
+            <link name="link"/>
+          </model>
+          <model name="keep_me">
+            <pose>2 0 10 0 0 0</pose>
+            <link name="link"/>
+          </model>
+        </world>
+      </sdf>)");
+    config.SetUseLogRecord(true);
+    config.SetLogRecordPath(this->logDir);
+    config.SetLogRecordPeriod(std::chrono::milliseconds(10));
+
+    Server server(config);
+    test::Relay relay;
+    relay.OnPreUpdate(
+        [&](const UpdateInfo &_info, EntityComponentManager &_ecm)
+        {
+          // With 1 ms steps, iteration 55 falls between 10 ms samples.
+          if (_info.paused || _info.iterations != 55u)
+            return;
+
+          removed = _ecm.EntityByComponents(
+              components::Model(), components::Name("remove_me"));
+          ASSERT_NE(kNullEntity, removed);
+          _ecm.RequestRemoveEntity(removed);
+        });
+
+    server.AddSystem(relay.systemPtr);
+    ASSERT_TRUE(server.Run(true, 200, false));
+    ASSERT_NE(kNullEntity, removed);
+    EXPECT_FALSE(server.HasEntity("remove_me"));
+  }
+
+  {
+    transport::log::Log log;
+    ASSERT_TRUE(log.Open(common::joinPaths(this->logDir, "state.tlog")));
+    // Playback pauses at the end of the log, even during a blocking run.
+    ASSERT_GT(log.EndTime(), std::chrono::milliseconds(playbackIterations));
+
+    auto batch = log.QueryMessages(transport::log::TopicPattern(
+        std::regex(".*/changed_state")));
+    unsigned int stateCount = 0u;
+    unsigned int removalCount = 0u;
+    for (auto it = batch.begin(); it != batch.end(); ++it)
+    {
+      ++stateCount;
+      msgs::SerializedStateMap state;
+      ASSERT_TRUE(state.ParseFromString(it->Data()));
+      const auto entity = state.entities().find(removed);
+      if (stateCount == 1u)
+      {
+        ASSERT_NE(state.entities().end(), entity);
+        EXPECT_FALSE(entity->second.remove());
+      }
+      if (entity != state.entities().end() && entity->second.remove())
+        ++removalCount;
+    }
+    // Initial state at 1 ms, then 10 ms steps from 11 to 51 and 65 to 195 ms.
+    EXPECT_EQ(20u, stateCount - removalCount);
+    EXPECT_EQ(1u, removalCount);
+  }
+
+  {
+    ServerConfig config;
+    config.SetLogPlaybackPath(this->logDir);
+    Server server(config);
+    ASSERT_TRUE(server.Run(true, playbackIterations, false));
+    EXPECT_FALSE(server.HasEntity("remove_me"));
+    EXPECT_TRUE(server.HasEntity("keep_me"));
+  }
+
+  this->RemoveLogsDir();
 }
