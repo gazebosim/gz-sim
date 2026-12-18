@@ -120,18 +120,20 @@ std::vector<math::Vector3d> HydrodynamicsCurrentsTest::Drift(
 }
 
 /////////////////////////////////////////////////
-/// A current published on /ocean_current reaches a plugin with no table.
+/// A current published on the current topic reaches a plugin with no table.
 TEST_F(HydrodynamicsCurrentsTest,
        GZ_UTILS_TEST_DISABLED_ON_WIN32(CurrentFromTopic))
 {
-  // A world of its own: every plugin without a namespace listens on
-  // /ocean_current, and the added-mass bodies in hydrodynamics.sdf run away
-  // when the current steps.
+  // A world of its own, and a namespaced topic: every plugin without a
+  // namespace listens on /ocean_current, in this process or in another test
+  // running in parallel, and the added-mass bodies in hydrodynamics.sdf run
+  // away when the current steps.
   auto world = common::joinPaths(std::string(PROJECT_SOURCE_PATH),
       "test", "worlds", "hydrodynamics_topic.sdf");
 
   transport::Node node;
-  auto pub = node.Advertise<msgs::Vector3d>("/ocean_current");
+  auto pub = node.Advertise<msgs::Vector3d>(
+      "/model/sphere_topic/ocean_current");
   auto publish = [&]()
   {
     for (int i = 0; i < 50 && !pub.HasConnections(); ++i)

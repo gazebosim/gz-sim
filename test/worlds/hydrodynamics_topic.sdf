@@ -51,6 +51,7 @@
         filename="gz-sim-hydrodynamics-system"
         name="gz::sim::systems::Hydrodynamics">
         <link_name>sphere_topic_link</link_name>
+        <namespace>sphere_topic</namespace>
         <water_density>918</water_density>
         <xDotU>0</xDotU>
         <yDotV>0</yDotV>
