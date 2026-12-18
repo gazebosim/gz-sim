@@ -479,6 +479,28 @@ TEST_F(HydrodynamicsTest,
 }
 
 /////////////////////////////////////////////////
+/// A lookup tag naming a column that is not in the data counts as zero,
+/// after a warning. With a time varying table it used to crash the server.
+TEST_F(HydrodynamicsTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(CurrentLookupColumnMissing))
+{
+  this->defaultForce = math::Vector3d(0, 0, 0);
+  auto world = common::joinPaths(std::string(PROJECT_BINARY_PATH),
+      "test", "worlds", "hydrodynamics_reload.sdf");
+
+  auto sphereVel = this->TestWorld(world, "sphere_missing_column");
+
+  // The table's current is (1, 0, 0), and the y column is missing.
+  for (unsigned int i = 990; i < 1000; ++i)
+  {
+    EXPECT_TRUE(sphereVel[i].IsFinite());
+    EXPECT_GT(sphereVel[i].X(), 0.3);
+    EXPECT_NEAR(sphereVel[i].Y(), 0, 1e-6);
+    EXPECT_NEAR(sphereVel[i].Z(), 0, 1e-6);
+  }
+}
+
+/////////////////////////////////////////////////
 /// The Coriolis terms of the plugin's added mass turn a body that moves
 /// diagonally broadside to its motion, the Munk moment. The body has more
 /// added mass in sway than in surge and is pushed along +x and +y from rest,
