@@ -63,6 +63,19 @@ namespace systems
   /// `ForceTorque` system transforms and publishes the updated wrench in the
   /// same simulation step.
   ///
+  /// ## Limitations (`bullet-featherstone`)
+  ///
+  /// With `bullet-featherstone`, when a kinematic link below a sensor collides
+  /// with an external dynamic body, Bullet still solves a contact constraint
+  /// between them. If the kinematic link belongs to a chain with a world-fixed
+  /// (static) base or a dynamic ancestor, that solved contact force is already
+  /// included in `JointTransmittedWrench`, so synthesizing a Hookean wrench for
+  /// the same contact will double-count it. On a floating all-kinematic chain,
+  /// Bullet discards constraint forces on the kinematic link in ABA, so
+  /// external dynamic contacts are approximated by the penetration-based
+  /// Hookean model rather than the solved contact impulse. Other physics
+  /// engines implementing kinematic links may not exhibit this behavior.
+  ///
   /// ## System Parameters
   ///
   /// - `<contact_stiffness>`: Optional positive Hookean contact stiffness in
