@@ -20,13 +20,16 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <thread>
 
+#include <gz/msgs/image.pb.h>
 #include <gz/rendering/RenderEngine.hh>
 #include <gz/rendering/RenderingIface.hh>
 #include <gz/sim/rendering/Events.hh>
 #include <gz/rendering/Scene.hh>
+#include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
 #include "gz/sim/EventManager.hh"
@@ -215,8 +218,10 @@ class FrameCounter:
     if (this->onDemand)
     {
       this->preRenderConn =
-          _eventMgr.Connect<events::OnDemandPreRender>([] {});
-      this->renderConn = _eventMgr.Connect<events::OnDemandRender>([] {});
+          _eventMgr.Connect<events::OnDemandPreRender>(
+          [this] { ++this->preRenders; });
+      this->renderConn = _eventMgr.Connect<events::OnDemandRender>(
+          [this] { ++this->renders; });
       this->postRenderConn =
           _eventMgr.Connect<events::OnDemandPostRender>(countFrame);
     }
@@ -232,8 +237,9 @@ class FrameCounter:
   public: void PreUpdate(const UpdateInfo &_info,
       EntityComponentManager &) override
   {
-    if (this->requestPeriod > 0u &&
-        _info.iterations % this->requestPeriod == 0u)
+    if (this->requestOnce.exchange(false) ||
+        (this->requestPeriod > 0u &&
+         _info.iterations % this->requestPeriod == 0u))
     {
       this->eventMgr->Emit<events::ForceRender>();
     }
@@ -241,6 +247,13 @@ class FrameCounter:
 
   /// \brief Frames rendered so far
   public: std::atomic<uint64_t> frames{0u};
+
+  /// \brief OnDemandPreRender and OnDemandRender events received so far
+  public: std::atomic<uint64_t> preRenders{0u};
+  public: std::atomic<uint64_t> renders{0u};
+
+  /// \brief Ask for one frame in the next PreUpdate
+  public: std::atomic<bool> requestOnce{false};
 
   private: bool onDemand;
   private: uint64_t requestPeriod;
@@ -323,6 +336,8 @@ TEST_F(ServerFixture,
 
   ASSERT_TRUE(server->Run(true, 100, false));
   EXPECT_EQ(before + 10u, settledFrames(*counter));
+  EXPECT_EQ(counter->frames.load(), counter->preRenders.load());
+  EXPECT_EQ(counter->frames.load(), counter->renders.load());
 }
 
 /////////////////////////////////////////////////
@@ -358,4 +373,46 @@ TEST_F(ServerFixture,
 
   ASSERT_TRUE(server->Run(true, 100, false));
   EXPECT_EQ(before + 100u, settledFrames(*counter));
+}
+
+/////////////////////////////////////////////////
+// A single request made before rendering is initialized gets one frame, and
+// nothing is rendered without a request.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsSingleRequest))
+{
+  auto server = emptyWorldWithSensors();
+  auto counter = std::make_shared<FrameCounter>(true, 0u);
+  counter->requestOnce = true;
+  ASSERT_TRUE(server->AddSystem(counter).value_or(false));
+
+  EXPECT_EQ(1u, warmUp(*server, *counter));
+
+  ASSERT_TRUE(server->Run(true, 100, false));
+  EXPECT_EQ(1u, settledFrames(*counter));
+}
+
+/////////////////////////////////////////////////
+// On-demand connections also get the frames that are rendered for a sensor.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsSensorFrames))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(common::joinPaths(PROJECT_SOURCE_PATH,
+      "test", "worlds", "camera_sensor_empty_scene.sdf"));
+  sim::Server server(serverConfig);
+  auto counter = std::make_shared<FrameCounter>(true, 0u);
+  ASSERT_TRUE(server.AddSystem(counter).value_or(false));
+
+  // The camera only renders if something is subscribed to it
+  transport::Node node;
+  std::function<void(const msgs::Image &)> cb = [](const msgs::Image &) {};
+  ASSERT_TRUE(node.Subscribe("/camera", cb));
+
+  const uint64_t before = warmUp(server, *counter);
+  ASSERT_GT(before, 0u) << "Rendering did not start";
+
+  // Creating the sensor forces a frame. Check the ones of its update rate.
+  ASSERT_TRUE(server.Run(true, 200, false));
+  EXPECT_GT(settledFrames(*counter), before);
 }
