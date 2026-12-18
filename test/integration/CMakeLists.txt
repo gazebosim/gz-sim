@@ -42,6 +42,11 @@ set(tests
   joint_position_controller_system.cc
   joint_state_publisher_system.cc
   joint_trajectory_controller_system.cc
+<<<<<<< HEAD
+=======
+  kinematic_force_torque_system.cc
+  kinematic_links.cc
+>>>>>>> 10c0a22 (Add kinematic force torque sensor system (#4347))
   kinetic_energy_monitor_system.cc
   lift_drag_system.cc
   level_manager.cc
