@@ -1219,16 +1219,19 @@ void SceneBroadcasterPrivate::SceneGraphRemoveEntities(
   std::lock_guard<std::mutex> lock(this->graphMutex);
   // Handle Removed Entities
   std::vector<Entity> removedEntities;
+  std::unordered_set<Entity> removedModels;
 
-  // Scene a deleted model deletes all its child entities, we don't have to
-  // handle links. We assume here that links are not deleted by themselves.
-  // TODO(anyone) Handle case where other entities can be deleted without the
-  // parent model being deleted.
+  // A deleted model deletes all its child entities, so we only need to report
+  // the model. Links can also be deleted on their own; they are handled below.
+  // TODO(anyone) Handle case where other entities (visuals, sensors, particle
+  // emitters, projectors) can be deleted without the parent model being
+  // deleted.
   // Models
   _manager.EachRemoved<components::Model>(
       [&](const Entity &_entity, const components::Model *) -> bool
       {
         removedEntities.push_back(_entity);
+        removedModels.insert(_entity);
         // Remove from graph
         RemoveFromGraph(_entity, this->sceneGraph);
         return true;
@@ -1238,6 +1241,21 @@ void SceneBroadcasterPrivate::SceneGraphRemoveEntities(
   _manager.EachRemoved<components::Light>(
       [&](const Entity &_entity, const components::Light *) -> bool
       {
+        removedEntities.push_back(_entity);
+        // Remove from graph
+        RemoveFromGraph(_entity, this->sceneGraph);
+        return true;
+      });
+
+  // Links removed without their parent model
+  _manager.EachRemoved<components::Link, components::ParentEntity>(
+      [&](const Entity &_entity, const components::Link *,
+          const components::ParentEntity *_parent) -> bool
+      {
+        // Skip links whose parent model was already removed.
+        if (removedModels.count(_parent->Data()) > 0)
+          return true;
+
         removedEntities.push_back(_entity);
         // Remove from graph
         RemoveFromGraph(_entity, this->sceneGraph);
