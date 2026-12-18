@@ -331,7 +331,7 @@ void KinematicForceTorque::RefreshTopology(EntityComponentManager &_ecm)
   this->sensorSubtrees.clear();
 
   // Discover unique parent joints of all ForceTorque sensors.
-  std::vector<Entity> sensorJoints;
+  std::unordered_set<Entity> sensorJoints;
   _ecm.Each<components::ForceTorque, components::ParentEntity>(
       [&](const Entity &, const components::ForceTorque *,
           const components::ParentEntity *_parent) -> bool
@@ -339,7 +339,7 @@ void KinematicForceTorque::RefreshTopology(EntityComponentManager &_ecm)
         const Entity joint = _parent->Data();
         if (_ecm.EntityHasComponentType(joint, components::Joint::typeId))
         {
-          sensorJoints.push_back(joint);
+          sensorJoints.insert(joint);
         }
         return true;
       });
