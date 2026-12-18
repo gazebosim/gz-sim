@@ -872,12 +872,15 @@ void Sensors::Configure(const Entity &/*_id*/,
 
   // The first Connect or Emit of an event inserts it into the event
   // manager's map, which has no lock. The render thread emits the on-demand
-  // events in every frame, so insert them now, before it starts, by
-  // connecting and dropping a callback: an Emit would call the callbacks
-  // that are already connected outside the render thread.
-  _eventMgr.Connect<events::OnDemandPreRender>([] {});
-  _eventMgr.Connect<events::OnDemandRender>([] {});
-  _eventMgr.Connect<events::OnDemandPostRender>([] {});
+  // events in every frame, so insert them now, before it starts. With no
+  // connections, Emit only inserts the event. With connections, the event is
+  // already in the map, and an Emit would call them outside the render thread.
+  if (_eventMgr.ConnectionCount<events::OnDemandPreRender>() == 0u)
+    _eventMgr.Emit<events::OnDemandPreRender>();
+  if (_eventMgr.ConnectionCount<events::OnDemandRender>() == 0u)
+    _eventMgr.Emit<events::OnDemandRender>();
+  if (_eventMgr.ConnectionCount<events::OnDemandPostRender>() == 0u)
+    _eventMgr.Emit<events::OnDemandPostRender>();
 
   // Kick off worker thread
   this->dataPtr->Run();
