@@ -588,4 +588,175 @@ TEST_F(KinematicForceTorqueIntegrationTest,
   EXPECT_NEAR(wTilt.force().z(), 15.0, 1.0);
   EXPECT_GT(wTilt.torque().y(), 0.1);
 }
+
+//////////////////////////////////////////////////
+// Verifies that in a mixed kinematic/dynamic subtree below a force-torque
+// sensor, dynamic downstream links are skipped (avoiding double-counting on
+// top of Bullet's real contact forces) while kinematic downstream links still
+// synthesize Hookean contact wrenches.
+TEST_F(KinematicForceTorqueIntegrationTest,
+       SkipsDynamicLinksBelowSensorWhileSynthesizingKinematicContacts)
+{
+  // World-fixed base -> revolute lift_joint -> kinematic flange -> ft_joint ->
+  // kinematic palm (mass 1 kg, sphere at x = -0.10 penetrating a static step
+  // by 1 mm -> +100 N at k = 100,000 N/m) -> revolute hinge -> dynamic arm
+  // (mass 2 kg, COM at x = +0.50, resting on the static table at x = +1.00
+  // with soft Bullet contact kp = 10,000 N/m so equilibrium penetration is
+  // ~1 mm). At static equilibrium:
+  //   - Bullet provides -9.8 N (palm weight) - ~9.8 N (half of arm weight at
+  //     the hinge) = ~-19.6 N.
+  //   - KinematicForceTorque adds +100 N for the kinematic palm only, skipping
+  //     the dynamic arm (which would otherwise add another ~+100 N).
+  const std::string kStepAndMixedModelXml = R"xml(
+    <model name="step">
+      <static>true</static>
+      <pose>-0.10 0 0.0255 0 0 0</pose>
+      <link name="step_link">
+        <collision name="step_col">
+          <geometry><box><size>0.15 0.15 0.051</size></box></geometry>
+        </collision>
+      </link>
+    </model>
+
+    <model name="mixed_arm">
+      <pose>0 0 0.20 0 0 0</pose>
+      <link name="base">
+        <inertial>
+          <mass>1.0</mass>
+          <inertia><ixx>0.01</ixx><iyy>0.01</iyy><izz>0.01</izz></inertia>
+        </inertial>
+      </link>
+      <link name="flange">
+        <kinematic>true</kinematic>
+        <inertial>
+          <mass>1.0</mass>
+          <inertia><ixx>0.01</ixx><iyy>0.01</iyy><izz>0.01</izz></inertia>
+        </inertial>
+      </link>
+      <link name="palm">
+        <kinematic>true</kinematic>
+        <inertial>
+          <mass>1.0</mass>
+          <inertia><ixx>0.01</ixx><iyy>0.01</iyy><izz>0.01</izz></inertia>
+        </inertial>
+        <collision name="palm_col">
+          <pose>-0.10 0 -0.10 0 0 0</pose>
+          <geometry><sphere><radius>0.05</radius></sphere></geometry>
+          <surface>
+            <contact>
+              <collide_without_contact>true</collide_without_contact>
+            </contact>
+          </surface>
+        </collision>
+      </link>
+      <link name="dyn_arm">
+        <kinematic>false</kinematic>
+        <inertial>
+          <pose>0.5 0 0 0 0 0</pose>
+          <mass>2.0</mass>
+          <inertia><ixx>0.05</ixx><iyy>0.2</iyy><izz>0.2</izz></inertia>
+        </inertial>
+        <collision name="dyn_tip_col">
+          <pose>1.0 0 -0.15 0 0 0</pose>
+          <geometry><sphere><radius>0.05</radius></sphere></geometry>
+          <surface>
+            <contact>
+              <bullet>
+                <kp>10000.0</kp>
+                <kd>500.0</kd>
+              </bullet>
+            </contact>
+          </surface>
+        </collision>
+      </link>
+      <joint name="world_to_base" type="fixed">
+        <parent>world</parent>
+        <child>base</child>
+      </joint>
+      <joint name="lift_joint" type="revolute">
+        <parent>base</parent>
+        <child>flange</child>
+        <axis><xyz>0 0 1</xyz></axis>
+      </joint>
+      <joint name="ft_joint" type="fixed">
+        <parent>flange</parent>
+        <child>palm</child>
+        <sensor name="wrist_ft" type="force_torque">
+          <always_on>true</always_on>
+          <update_rate>0</update_rate>
+          <force_torque>
+            <frame>child</frame>
+            <measure_direction>child_to_parent</measure_direction>
+          </force_torque>
+        </sensor>
+      </joint>
+      <joint name="hinge" type="revolute">
+        <parent>palm</parent>
+        <child>dyn_arm</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <dynamics><damping>2.0</damping></dynamics>
+        </axis>
+      </joint>
+    </model>)xml";
+
+  ServerConfig config;
+  config.SetPhysicsEngine(BulletFeatherstoneEngineFilename());
+  config.SetSdfString(BuildWorldSdf(
+      "<contact_stiffness>100000.0</contact_stiffness>",
+      kStepAndMixedModelXml,
+      "<enforce_fixed_constraint>1</enforce_fixed_constraint>"));
+
+  Entity ftSensor = kNullEntity;
+  Entity dynTipCol = kNullEntity;
+  msgs::Wrench latestWrench;
+  double dynTipMaxDepth = 0.0;
+
+  TestFixture fixture(config);
+  fixture
+      .OnConfigure([&](const Entity &,
+                       const std::shared_ptr<const sdf::Element> &,
+                       EntityComponentManager &_ecm, EventManager &)
+      {
+        ftSensor = _ecm.EntityByName("wrist_ft").value_or(kNullEntity);
+        dynTipCol = _ecm.EntityByName("dyn_tip_col").value_or(kNullEntity);
+        ASSERT_NE(ftSensor, kNullEntity);
+        ASSERT_NE(dynTipCol, kNullEntity);
+        _ecm.CreateComponent(ftSensor, components::WrenchMeasured());
+      })
+      .OnPostUpdate([&](const UpdateInfo &, const EntityComponentManager &_ecm)
+      {
+        if (const auto *w =
+                _ecm.Component<components::WrenchMeasured>(ftSensor);
+            w != nullptr)
+        {
+          latestWrench = w->Data();
+        }
+        dynTipMaxDepth = 0.0;
+        if (const auto *cd =
+                _ecm.Component<components::ContactSensorData>(dynTipCol);
+            cd != nullptr)
+        {
+          for (int i = 0; i < cd->Data().contact_size(); ++i)
+          {
+            const auto &c = cd->Data().contact(i);
+            for (int j = 0; j < c.depth_size(); ++j)
+              dynTipMaxDepth = std::max(dynTipMaxDepth, c.depth(j));
+          }
+        }
+      })
+      .Finalize();
+
+  // Let the dynamic arm settle onto the table.
+  fixture.Server()->Run(/*_blocking=*/true, /*_iterations=*/400,
+                        /*_paused=*/false);
+
+  // Confirm the dynamic tip is actually penetrating the table enough that
+  // double-counting at k = 100,000 N/m would inject > 50 N.
+  EXPECT_GT(dynTipMaxDepth, 5e-4);
+
+  // Expected reading: -9.8 (palm gravity) - 9.8 (dyn_arm hinge reaction)
+  // + 100.0 (kinematic palm step contact) = +80.4 N.
+  EXPECT_NEAR(latestWrench.force().z(), 80.4, 1.5);
+}
 }  // namespace
