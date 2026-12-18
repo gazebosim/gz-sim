@@ -47,13 +47,15 @@ namespace systems
   /// `<kinematic>` mode), the physics engine does not generate contact
   /// constraint reaction forces. This system inspects geometric contact data
   /// (`components::ContactSensorData`, populated when downstream collisions
-  /// have `<collide_without_contact>true</collide_without_contact>`) on all
-  /// links downstream of each force-torque sensor joint (across both
+  /// have `<collide_without_contact>true</collide_without_contact>`) on
+  /// kinematic links downstream of each force-torque sensor joint (across both
   /// structural SDF joints and runtime `components::DetachableJoint`s),
   /// synthesizes normal Hookean contact forces and moments about the sensor
   /// joint, and adds the resulting parent-on-child reaction wrench onto
   /// `components::JointTransmittedWrench` (preserving any baseline
   /// gravitational or inertial joint feedback written by the Physics system).
+  /// Dynamic downstream links (`components::Kinematic` false or absent) are
+  /// skipped so their physics-resolved contact forces are not double-counted.
   ///
   /// By default this system executes at priority
   /// `(kPhysicsPriority + kPostPhysicsSensorPriority) / 2` (-48), strictly

@@ -54,6 +54,7 @@
 #include "gz/sim/components/ForceTorque.hh"
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/JointTransmittedWrench.hh"
+#include "gz/sim/components/Kinematic.hh"
 #include "gz/sim/components/Link.hh"
 #include "gz/sim/components/ParentEntity.hh"
 #include "gz/sim/components/ParentLinkName.hh"
@@ -195,6 +196,13 @@ void KinematicForceTorque::ApplySubtreeContactWrench(
 
   for (const Entity monitoredCol : _subtree.collisions)
   {
+    // Dynamic links already receive real contact impulses in Physics::Update;
+    // only synthesize Hookean wrenches for kinematic links.
+    const auto *kinematic =
+        _ecm.Component<components::Kinematic>(_ecm.ParentEntity(monitoredCol));
+    if (kinematic == nullptr || !kinematic->Data())
+      continue;
+
     const auto *contactSensorData =
         _ecm.Component<components::ContactSensorData>(monitoredCol);
     if (contactSensorData == nullptr)
