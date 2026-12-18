@@ -83,13 +83,24 @@ gz_build_tests(TYPE UNIT
     GZ_IP=127.0.0.1
 )
 
-if(TARGET UNIT_Gui_TEST)
+if(BUILD_TESTING)
   find_package(Qt6 REQUIRED COMPONENTS Test)
-  target_link_libraries(UNIT_Gui_TEST Qt6::Test)
-  add_dependencies(UNIT_Gui_TEST EntityContextMenu)
-  # The offscreen Qt platform disables hover effects by default.
-  set_property(TEST UNIT_Gui_TEST APPEND PROPERTY ENVIRONMENT
-    "QT_QUICK_CONTROLS_HOVER_ENABLED=1")
+  # Run the hover test offscreen so it can expose a window on headless CI.
+  gz_build_tests(TYPE UNIT
+    SOURCES
+      EntityContextMenu_TEST.cc
+    LIB_DEPS
+      ${gui_target}
+      ${EXTRA_TEST_LIB_DEPS}
+      Qt6::Test
+    ENVIRONMENT
+      GZ_SIM_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}
+      GZ_IP=127.0.0.1
+      QT_QPA_PLATFORM=offscreen
+      QT_QUICK_BACKEND=software
+      QT_QUICK_CONTROLS_HOVER_ENABLED=1
+  )
+  add_dependencies(UNIT_EntityContextMenu_TEST EntityContextMenu)
 endif()
 
 if(TARGET UNIT_Gui_clean_exit_TEST)

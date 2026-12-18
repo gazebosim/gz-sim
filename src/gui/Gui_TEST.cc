@@ -17,12 +17,6 @@
 
 #include <gtest/gtest.h>
 
-#include <QQmlComponent>
-#include <QQmlEngine>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QTest>
-
 #include <gz/msgs/gui.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
 #include <gz/msgs/stringmsg_v.pb.h>
@@ -30,13 +24,11 @@
 #include <gz/common/Console.hh>
 #include <gz/common/StringUtils.hh>
 #include <gz/common/Util.hh>
-#include <gz/gui/Application.hh>
 #include <gz/gui/Dialog.hh>
 #include <gz/gui/MainWindow.hh>
 #include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
-#include "gz/sim/InstallationDirectories.hh"
 #include "gz/sim/gui/Gui.hh"
 #include "test_config.hh"
 #include "QuickStartHandler.hh"
@@ -55,100 +47,6 @@ using namespace gz::sim::gui;
 class GuiTest : public InternalFixture<::testing::Test>
 {
 };
-
-/////////////////////////////////////////////////
-TEST_F(GuiTest, EntityContextMenuHover)
-{
-  gz::gui::Application app(gg_argc, gg_argv, gz::gui::WindowType::kDialog);
-  app.Engine()->addImportPath(
-      QString::fromStdString(gz::sim::getGUIPluginInstallDir()));
-  QQmlComponent component(app.Engine());
-  component.setData(R"(
-    import QtQuick
-    import QtQuick.Controls
-    import GzSim 1.0 as GzSim
-
-    ApplicationWindow {
-      width: 800
-      height: 600
-
-      GzSim.EntityContextMenu { id: contextMenu }
-      property Menu parentMenu
-      property Item viewEntry
-      property Item followEntry
-      property Item moveToEntry
-      property Menu viewMenu
-      property Menu followMenu
-
-      Component.onCompleted: {
-        parentMenu = contextMenu.data[0]
-        const viewIndex = menuIndex("View")
-        const followIndex = menuIndex("Follow Options")
-        viewEntry = parentMenu.itemAt(viewIndex)
-        followEntry = parentMenu.itemAt(followIndex)
-        moveToEntry = parentMenu.itemAt(menuIndex("Move To"))
-        viewMenu = parentMenu.menuAt(viewIndex)
-        followMenu = parentMenu.menuAt(followIndex)
-      }
-
-      function menuIndex(text) {
-        for (let i = 0; i < parentMenu.count; ++i) {
-          if (parentMenu.itemAt(i).text === text)
-            return i
-        }
-        return -1
-      }
-
-      function openContextMenu() {
-        contextMenu.open("model", "model")
-        parentMenu.x = 100
-        parentMenu.y = 100
-      }
-    }
-  )", QUrl());
-  std::unique_ptr<QObject> window(component.create());
-  ASSERT_NE(nullptr, window) << component.errorString().toStdString();
-  auto *quickWindow = qobject_cast<QQuickWindow *>(window.get());
-  ASSERT_NE(nullptr, quickWindow);
-  quickWindow->show();
-  ASSERT_TRUE(QTest::qWaitForWindowExposed(quickWindow));
-
-  auto *parent = window->property("parentMenu").value<QObject *>();
-  auto *view = window->property("viewMenu").value<QObject *>();
-  auto *follow = window->property("followMenu").value<QObject *>();
-  ASSERT_NE(nullptr, parent);
-  ASSERT_NE(nullptr, view);
-  ASSERT_NE(nullptr, follow);
-
-  const auto hover = [&](const char *_property)
-  {
-    auto *entry = qobject_cast<QQuickItem *>(
-        window->property(_property).value<QObject *>());
-    ASSERT_NE(nullptr, entry) << _property;
-    QTest::mouseMove(quickWindow,
-        entry->mapToScene(entry->boundingRect().center()).toPoint());
-  };
-  const auto opened = [](const QObject *_menu)
-  {
-    return _menu->property("opened").toBool();
-  };
-
-  QTest::mouseMove(quickWindow, QPoint(20, 20));
-  ASSERT_TRUE(QMetaObject::invokeMethod(window.get(), "openContextMenu"));
-  ASSERT_TRUE(QTest::qWaitFor([&] { return opened(parent); }));
-
-  ASSERT_NO_FATAL_FAILURE(hover("viewEntry"));
-  ASSERT_TRUE(QTest::qWaitFor([&] { return opened(view); }));
-  EXPECT_TRUE(opened(parent));
-
-  ASSERT_NO_FATAL_FAILURE(hover("followEntry"));
-  ASSERT_TRUE(QTest::qWaitFor([&] { return opened(follow) && !opened(view); }));
-  EXPECT_TRUE(opened(parent));
-
-  ASSERT_NO_FATAL_FAILURE(hover("moveToEntry"));
-  EXPECT_TRUE(QTest::qWaitFor([&] { return !opened(follow); }));
-  EXPECT_TRUE(opened(parent));
-}
 
 /////////////////////////////////////////////////
 // https://github.com/gazebosim/gz-sim/issues/8
