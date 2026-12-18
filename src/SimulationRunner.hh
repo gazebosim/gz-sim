@@ -104,6 +104,12 @@ namespace gz
       /// \return True if the operation completed successfully.
       public: bool Run(const uint64_t _iterations);
 
+      /// \brief Internal run implementation that preserves stopReceived across
+      /// Server::Run and ServerPrivate::Stop synchronization.
+      /// \param[in] _iterations Number of iterations.
+      /// \return True if the operation completed successfully.
+      private: GZ_SIM_HIDDEN bool RunInternal(const uint64_t _iterations);
+
       /// \brief Perform a simulation step:
       /// * Publish stats and process control messages
       /// * Update levels and systems
@@ -609,6 +615,8 @@ namespace gz
 #endif
 
       friend class LevelManager;
+      friend class Server;
+      friend class ServerPrivate;
     };
     }
   }

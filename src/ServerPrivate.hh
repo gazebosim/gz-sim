@@ -70,10 +70,8 @@ namespace gz
 
       /// \brief Run the server, and all the simulation runners.
       /// \param[in] _iterations Number of iterations.
-      /// \param[in] _cond Optional condition variable. This condition is
-      /// notified when the server has started running.
-      public: bool Run(const uint64_t _iterations,
-                 std::optional<std::condition_variable *> _cond = std::nullopt);
+      /// \return True if the simulation ran without error.
+      public: bool Run(const uint64_t _iterations);
 
       /// \brief Add logging record plugin.
       /// \param[in] _config Server configuration parameters.
@@ -186,6 +184,11 @@ namespace gz
       /// \brief This is used to indicate that Run has been called, and the
       /// server is in the run state.
       public: std::atomic<bool> running{false};
+
+      /// \brief True while ServerPrivate::Run is still executing (protected by
+      /// runMutex). Unlike `running`, this stays true after Stop() until the
+      /// simulation runners have actually returned.
+      public: bool runActive{false};
 
       /// \brief Thread that executes systems.
       public: std::thread runThread;

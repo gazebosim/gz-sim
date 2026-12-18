@@ -24,7 +24,9 @@
 #include <gz/msgs/world_control.pb.h>
 
 #include <atomic>
+#include <condition_variable>
 #include <csignal>
+#include <mutex>
 #include <thread>
 #include <vector>
 #include <gz/common/StringUtils.hh>
@@ -1531,4 +1533,167 @@ TEST_F(ServerTest, GuardMutualExclusionWithRun)
 
   EXPECT_TRUE(runFinished.load());
   EXPECT_EQ(1u, *server.IterationCount());
+}
+
+/////////////////////////////////////////////////
+TEST_F(ServerTest, StopImmediatelyAfterRun)
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(TestWorldSansPhysics::World());
+  serverConfig.SetWaitForAssets(true);
+
+  for (int i = 0; i < 10; ++i)
+  {
+    sim::Server server(serverConfig);
+    ASSERT_TRUE(server.Run(false, 0, false));
+    server.Stop();
+    EXPECT_FALSE(server.Running());
+    ASSERT_TRUE(server.Running(0).has_value());
+    EXPECT_FALSE(*server.Running(0));
+  }
+}
+
+/////////////////////////////////////////////////
+TEST_F(ServerTest, RunAfterStop)
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(TestWorldSansPhysics::World());
+  serverConfig.SetWaitForAssets(true);
+
+  sim::Server server(serverConfig);
+  server.SetUpdatePeriod(1ns);
+  ASSERT_TRUE(server.Running(0).has_value());
+  ASSERT_TRUE(server.IterationCount().has_value());
+
+  // Stop() before first Run() must not prevent subsequent Run().
+  server.Stop();
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+
+  EXPECT_TRUE(server.Run(true, 5, false));
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+  EXPECT_EQ(5u, *server.IterationCount());
+
+  // Stop a blocking Run(true, 0, false) from another thread, then Run() again.
+  std::atomic<bool> runResult{false};
+  std::thread runThread(
+      [&]()
+      {
+        runResult = server.Run(true, 0, false);
+      });
+
+  EXPECT_TRUE(test::WaitUntil(5s, [&]() { return server.Running(); }));
+  server.Stop();
+  runThread.join();
+
+  EXPECT_TRUE(runResult.load());
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+
+  const auto itersAfterStop = *server.IterationCount();
+  EXPECT_TRUE(server.Run(true, 5, false));
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+  EXPECT_EQ(itersAfterStop + 5u, *server.IterationCount());
+
+  // Repeated Stop() calls while idle should remain idempotent and allow
+  // RunOnce().
+  server.Stop();
+  server.Stop();
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+
+  EXPECT_TRUE(server.RunOnce(false));
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+  EXPECT_EQ(itersAfterStop + 6u, *server.IterationCount());
+}
+
+/////////////////////////////////////////////////
+TEST_F(ServerTest, RunNonBlockingSingleIteration)
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(TestWorldSansPhysics::World());
+  serverConfig.SetWaitForAssets(true);
+
+  for (int i = 0; i < 10; ++i)
+  {
+    sim::Server server(serverConfig);
+    server.SetUpdatePeriod(1ns);
+
+    ASSERT_TRUE(server.Run(false, 1, false));
+    EXPECT_TRUE(test::WaitUntil(5s, [&]() { return !server.Running(); }));
+    EXPECT_FALSE(server.Running());
+    ASSERT_TRUE(server.Running(0).has_value());
+    EXPECT_FALSE(*server.Running(0));
+    ASSERT_TRUE(server.IterationCount().has_value());
+    EXPECT_EQ(1u, *server.IterationCount());
+  }
+}
+
+/////////////////////////////////////////////////
+TEST_F(ServerTest, RunRejectedWhileDrainingAfterStop)
+{
+  std::mutex gateMutex;
+  std::condition_variable gateCv;
+  bool inStep{false};
+  bool releaseStep{false};
+  std::atomic<bool> blockedOnce{false};
+
+  test::Relay testSystem;
+  testSystem.OnPreUpdate(
+      [&](const sim::UpdateInfo &, sim::EntityComponentManager &)
+      {
+        if (blockedOnce.exchange(true))
+          return;
+
+        std::unique_lock<std::mutex> lock(gateMutex);
+        inStep = true;
+        gateCv.notify_all();
+        gateCv.wait_for(lock, 5s, [&]() { return releaseStep; });
+      });
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(TestWorldSansPhysics::World());
+  serverConfig.SetWaitForAssets(true);
+
+  sim::Server server(serverConfig);
+  server.SetUpdatePeriod(1ns);
+  ASSERT_TRUE(server.Running(0).has_value());
+  ASSERT_TRUE(server.IterationCount().has_value());
+  ASSERT_TRUE(server.AddSystem(testSystem.systemPtr).value_or(false));
+  ASSERT_TRUE(server.Run(false, 0, false));
+
+  // Wait until the runner thread enters the gated PreUpdate step.
+  {
+    std::unique_lock<std::mutex> lock(gateMutex);
+    EXPECT_TRUE(gateCv.wait_for(lock, 5s, [&]() { return inStep; }));
+  }
+
+  // Stop while the runner is still inside the step.
+  server.Stop();
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+
+  // Reject a new Run() while the stopped run is still draining.
+  EXPECT_FALSE(server.Run(true, 1, false));
+
+  const auto itersBeforeRestart = *server.IterationCount();
+
+  // Release the blocked step so the stopped run finishes draining.
+  {
+    std::lock_guard<std::mutex> lock(gateMutex);
+    releaseStep = true;
+  }
+  gateCv.notify_all();
+
+  // Once draining finishes, a subsequent blocking Run() succeeds.
+  EXPECT_TRUE(test::WaitUntil(5s, [&]()
+      {
+        return server.Run(true, 1, false);
+      }));
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+  EXPECT_EQ(itersBeforeRestart + 1u, *server.IterationCount());
 }
