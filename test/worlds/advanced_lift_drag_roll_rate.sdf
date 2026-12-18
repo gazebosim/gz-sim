@@ -52,5 +52,49 @@
         <Cellp>-0.5</Cellp>
       </plugin>
     </model>
+
+    <model name="pitch_rate">
+      <link name="base_link">
+        <inertial>
+          <mass>1</mass>
+          <inertia>
+            <ixx>0.1</ixx>
+            <iyy>0.1</iyy>
+            <izz>0.1</izz>
+          </inertia>
+        </inertial>
+      </link>
+      <plugin filename="gz-sim-advanced-lift-drag-system"
+              name="gz::sim::systems::AdvancedLiftDrag">
+        <link_name>base_link</link_name>
+        <upward>0 1 0</upward>
+        <area>0.34</area>
+        <AR>6.5</AR>
+        <eff>0.97</eff>
+        <Cemq>-0.5</Cemq>
+      </plugin>
+    </model>
+
+    <model name="yaw_rate">
+      <link name="base_link">
+        <inertial>
+          <mass>1</mass>
+          <inertia>
+            <ixx>0.1</ixx>
+            <iyy>0.1</iyy>
+            <izz>0.1</izz>
+          </inertia>
+        </inertial>
+      </link>
+      <plugin filename="gz-sim-advanced-lift-drag-system"
+              name="gz::sim::systems::AdvancedLiftDrag">
+        <link_name>base_link</link_name>
+        <upward>0 1 0</upward>
+        <area>0.34</area>
+        <AR>6.5</AR>
+        <eff>0.97</eff>
+        <Cenr>-0.5</Cenr>
+      </plugin>
+    </model>
   </world>
 </sdf>

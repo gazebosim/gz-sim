@@ -18,7 +18,6 @@
 
 #include <chrono>
 #include <cmath>
-#include <utility>
 
 #include <gz/common/Util.hh>
 #include <gz/math/Vector3.hh>
@@ -120,20 +119,38 @@ TEST_F(AdvancedLiftDragTest,
   constexpr double area = 0.34;
   constexpr double aspectRatio = 6.5;
   constexpr double airDensity = 1.2041;
-  constexpr double cellp = -0.5;
+  constexpr double rateDerivative = -0.5;
   const double speed = std::sqrt(forwardSpeed * forwardSpeed +
       descentSpeed * descentSpeed);
-  // Roll moment is Cellp * rollRate * rho * speed * area * span^2 / 4.
-  const double momentPerRollRate =
-      cellp * airDensity * speed * area * area * aspectRatio / 4.0;
+  const double span = std::sqrt(area * aspectRatio);
+  const double chord = area / span;
+  // Rate moment is derivative * rate * rho * speed * area * length^2 / 4.
+  const double momentScale = rateDerivative * airDensity * speed * area / 4.0;
+
+  struct TestModel
+  {
+    const char *name;
+    math::Vector3d forward;
+    math::Vector3d upward;
+    math::Vector3d rateAxis;
+    double referenceLength;
+  };
+  const TestModel models[] = {
+    {"fwd_x", math::Vector3d::UnitX, math::Vector3d::UnitZ,
+        math::Vector3d::UnitX, span},
+    {"fwd_y", math::Vector3d::UnitY, math::Vector3d::UnitZ,
+        math::Vector3d::UnitY, span},
+    // With forward +X and upward +Y, pitch is +Z and yaw is -Y.
+    {"pitch_rate", math::Vector3d::UnitX, math::Vector3d::UnitY,
+        math::Vector3d::UnitZ, chord},
+    {"yaw_rate", math::Vector3d::UnitX, math::Vector3d::UnitY,
+        math::Vector3d(0, -1, 0), span}};
 
   bool sampled = false;
   test::Relay relay;
   relay.OnPreUpdate([&](const UpdateInfo &_info, EntityComponentManager &_ecm)
   {
-    const std::pair<const char *, math::Vector3d> models[] = {
-      {"fwd_x", math::Vector3d::UnitX}, {"fwd_y", math::Vector3d::UnitY}};
-    for (const auto &[modelName, forward] : models)
+    for (const auto &[modelName, forward, upward, rateAxis, length] : models)
     {
       SCOPED_TRACE(modelName);
       const auto model = _ecm.EntityByComponents(components::Model(),
@@ -145,9 +162,10 @@ TEST_F(AdvancedLiftDragTest,
 
       if (_info.iterations < testIterations)
       {
+        // Descend in the model's lift/drag plane to keep alpha small.
         link.SetLinearVelocity(_ecm,
-            forward * forwardSpeed - math::Vector3d::UnitZ * descentSpeed);
-        link.SetAngularVelocity(_ecm, forward);
+            forward * forwardSpeed - upward * descentSpeed);
+        link.SetAngularVelocity(_ecm, rateAxis);
         continue;
       }
 
@@ -159,14 +177,14 @@ TEST_F(AdvancedLiftDragTest,
       const auto angularVelocity = link.WorldAngularVelocity(_ecm);
       ASSERT_TRUE(pose.has_value());
       ASSERT_TRUE(angularVelocity.has_value());
-      const auto worldForward = pose->Rot().RotateVector(forward);
-      const double rollRate = angularVelocity->Dot(worldForward);
-      ASSERT_GT(rollRate, 0.5);
+      const auto worldAxis = pose->Rot().RotateVector(rateAxis);
+      const double rate = angularVelocity->Dot(worldAxis);
+      ASSERT_GT(rate, 0.5);
 
       const auto torque = msgs::Convert(wrench->Data().torque());
-      const double rollMoment = torque.Dot(worldForward);
-      EXPECT_NEAR(momentPerRollRate * rollRate, rollMoment, 1e-4);
-      EXPECT_NEAR(0.0, (torque - worldForward * rollMoment).Length(), 1e-6);
+      const double moment = torque.Dot(worldAxis);
+      EXPECT_NEAR(momentScale * rate * length * length, moment, 1e-4);
+      EXPECT_NEAR(0.0, (torque - worldAxis * moment).Length(), 1e-6);
     }
     sampled = _info.iterations == testIterations;
   });
