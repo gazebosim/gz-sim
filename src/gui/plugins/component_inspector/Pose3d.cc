@@ -16,8 +16,9 @@
 */
 
 #include <string>
-#include <QGuiApplication>
 #include <QClipboard>
+#include <QGuiApplication>
+#include <QQmlContext>
 #include <iomanip>
 #include <limits>
 #include <sstream>
