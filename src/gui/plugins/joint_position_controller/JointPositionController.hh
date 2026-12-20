@@ -25,6 +25,8 @@
 #include <gz/sim/gui/GuiSystem.hh>
 #include <gz/sim/Types.hh>
 
+#include <QStandardItem>
+
 #ifndef _WIN32
 #  define JointPositionController_EXPORTS_API \
       __attribute__ ((visibility ("default")))
