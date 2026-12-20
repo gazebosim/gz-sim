@@ -16,12 +16,23 @@
  */
 
 #include <gtest/gtest.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <thread>
+
+#include <gz/msgs/image.pb.h>
 #include <gz/rendering/RenderEngine.hh>
 #include <gz/rendering/RenderingIface.hh>
 #include <gz/sim/rendering/Events.hh>
 #include <gz/rendering/Scene.hh>
+#include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
+#include "gz/sim/EventManager.hh"
 #include "gz/sim/Server.hh"
 #include "gz/sim/System.hh"
 
@@ -177,4 +188,231 @@ TEST_F(ServerFixture, GZ_UTILS_TEST_DISABLED_ON_MAC(LoadSdfModelRelativeUri))
   EXPECT_FALSE(server2.HasEntity("L1"));
   EXPECT_FALSE(server2.HasEntity("V1"));
   EXPECT_FALSE(server2.HasEntity("V2"));
+}
+
+namespace
+{
+/// \brief Counts the frames rendered by the Sensors system through the
+/// render events, and asks for a frame with ForceRender every few iterations.
+class FrameCounter:
+  public System,
+  public ISystemConfigure,
+  public ISystemPreUpdate
+{
+  /// \brief Constructor
+  /// \param[in] _onDemand Connect to the OnDemand* render events instead of
+  /// the PreRender, Render and PostRender events
+  /// \param[in] _requestPeriod Ask for a frame on the iterations that are
+  /// multiples of this, or never if 0.
+  public: FrameCounter(bool _onDemand, uint64_t _requestPeriod)
+    : onDemand(_onDemand), requestPeriod(_requestPeriod)
+  {
+  }
+
+  public: void Configure(const Entity &,
+      const std::shared_ptr<const sdf::Element> &,
+      EntityComponentManager &, EventManager &_eventMgr) override
+  {
+    this->eventMgr = &_eventMgr;
+    auto countFrame = [this] { ++this->frames; };
+    if (this->onDemand)
+    {
+      this->preRenderConn =
+          _eventMgr.Connect<events::OnDemandPreRender>(
+          [this] { ++this->preRenders; });
+      this->renderConn = _eventMgr.Connect<events::OnDemandRender>(
+          [this] { ++this->renders; });
+      this->postRenderConn =
+          _eventMgr.Connect<events::OnDemandPostRender>(countFrame);
+    }
+    else
+    {
+      this->preRenderConn = _eventMgr.Connect<events::PreRender>([] {});
+      this->renderConn = _eventMgr.Connect<events::Render>([] {});
+      this->postRenderConn =
+          _eventMgr.Connect<events::PostRender>(countFrame);
+    }
+  }
+
+  public: void PreUpdate(const UpdateInfo &_info,
+      EntityComponentManager &) override
+  {
+    if (this->requestOnce.exchange(false) ||
+        (this->requestPeriod > 0u &&
+         _info.iterations % this->requestPeriod == 0u))
+    {
+      this->eventMgr->Emit<events::ForceRender>();
+    }
+  }
+
+  /// \brief Frames rendered so far
+  public: std::atomic<uint64_t> frames{0u};
+
+  /// \brief OnDemandPreRender and OnDemandRender events received so far
+  public: std::atomic<uint64_t> preRenders{0u};
+  public: std::atomic<uint64_t> renders{0u};
+
+  /// \brief Ask for one frame in the next PreUpdate
+  public: std::atomic<bool> requestOnce{false};
+
+  private: bool onDemand;
+  private: uint64_t requestPeriod;
+  private: EventManager *eventMgr{nullptr};
+  private: common::ConnectionPtr preRenderConn;
+  private: common::ConnectionPtr renderConn;
+  private: common::ConnectionPtr postRenderConn;
+};
+
+/// \brief Server with the Sensors system on an empty world
+std::unique_ptr<sim::Server> emptyWorldWithSensors()
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(common::joinPaths(PROJECT_SOURCE_PATH,
+      "test", "worlds", "empty.sdf"));
+  serverConfig.AddPlugin(ServerConfig::PluginInfo("empty", "world",
+      sdf::Plugin("gz-sim-sensors-system", "gz::sim::systems::Sensors",
+      "<render_engine>ogre2</render_engine>")));
+  return std::make_unique<sim::Server>(serverConfig);
+}
+
+/// \brief Wait until the counter stops changing
+/// \return The final count
+uint64_t settledFrames(const FrameCounter &_counter)
+{
+  uint64_t last = _counter.frames;
+  for (int i = 0; i < 50; ++i)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const uint64_t now = _counter.frames;
+    if (now == last && i >= 5)
+      break;
+    last = now;
+  }
+  return last;
+}
+
+/// \brief Run the server until the counter sees a frame, which means that
+/// rendering is initialized, and let the frames in progress finish.
+/// \return The frames rendered so far
+uint64_t warmUp(sim::Server &_server, const FrameCounter &_counter)
+{
+  for (int i = 0; i < 1000 && _counter.frames == 0u; ++i)
+  {
+    _server.RunOnce(false);
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return settledFrames(_counter);
+}
+}  // namespace
+
+/////////////////////////////////////////////////
+// Systems connected to the render events get a frame on every iteration.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(RenderEventsRenderEveryIteration))
+{
+  auto server = emptyWorldWithSensors();
+  auto counter = std::make_shared<FrameCounter>(false, 10u);
+  ASSERT_TRUE(server->AddSystem(counter).value_or(false));
+
+  const uint64_t before = warmUp(*server, *counter);
+  ASSERT_GT(before, 0u) << "Rendering did not start";
+
+  ASSERT_TRUE(server->Run(true, 100, false));
+  EXPECT_EQ(before + 100u, settledFrames(*counter));
+}
+
+/////////////////////////////////////////////////
+// Systems connected to the on-demand render events only get the frames
+// that they ask for, in a world without sensors.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsRenderWhenRequested))
+{
+  auto server = emptyWorldWithSensors();
+  auto counter = std::make_shared<FrameCounter>(true, 10u);
+  ASSERT_TRUE(server->AddSystem(counter).value_or(false));
+
+  const uint64_t before = warmUp(*server, *counter);
+  ASSERT_GT(before, 0u) << "Rendering did not start";
+
+  ASSERT_TRUE(server->Run(true, 100, false));
+  EXPECT_EQ(before + 10u, settledFrames(*counter));
+  EXPECT_EQ(counter->frames.load(), counter->preRenders.load());
+  EXPECT_EQ(counter->frames.load(), counter->renders.load());
+}
+
+/////////////////////////////////////////////////
+// On-demand connections get every frame that other connections force.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsKeepOtherConnections))
+{
+  auto server = emptyWorldWithSensors();
+  auto onDemand = std::make_shared<FrameCounter>(true, 10u);
+  auto everyIteration = std::make_shared<FrameCounter>(false, 0u);
+  ASSERT_TRUE(server->AddSystem(onDemand).value_or(false));
+  ASSERT_TRUE(server->AddSystem(everyIteration).value_or(false));
+
+  const uint64_t before = warmUp(*server, *onDemand);
+  ASSERT_GT(before, 0u) << "Rendering did not start";
+
+  ASSERT_TRUE(server->Run(true, 100, false));
+  EXPECT_EQ(before + 100u, settledFrames(*onDemand));
+}
+
+/////////////////////////////////////////////////
+// A request made while the previous frame is being rendered gets its own
+// frame.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsRequestEveryIteration))
+{
+  auto server = emptyWorldWithSensors();
+  auto counter = std::make_shared<FrameCounter>(true, 1u);
+  ASSERT_TRUE(server->AddSystem(counter).value_or(false));
+
+  const uint64_t before = warmUp(*server, *counter);
+  ASSERT_GT(before, 0u) << "Rendering did not start";
+
+  ASSERT_TRUE(server->Run(true, 100, false));
+  EXPECT_EQ(before + 100u, settledFrames(*counter));
+}
+
+/////////////////////////////////////////////////
+// A single request made before rendering is initialized gets one frame, and
+// nothing is rendered without a request.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsSingleRequest))
+{
+  auto server = emptyWorldWithSensors();
+  auto counter = std::make_shared<FrameCounter>(true, 0u);
+  counter->requestOnce = true;
+  ASSERT_TRUE(server->AddSystem(counter).value_or(false));
+
+  EXPECT_EQ(1u, warmUp(*server, *counter));
+
+  ASSERT_TRUE(server->Run(true, 100, false));
+  EXPECT_EQ(1u, settledFrames(*counter));
+}
+
+/////////////////////////////////////////////////
+// On-demand connections also get the frames that are rendered for a sensor.
+TEST_F(ServerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_MAC(OnDemandRenderEventsSensorFrames))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(common::joinPaths(PROJECT_SOURCE_PATH,
+      "test", "worlds", "camera_sensor_empty_scene.sdf"));
+  sim::Server server(serverConfig);
+  auto counter = std::make_shared<FrameCounter>(true, 0u);
+  ASSERT_TRUE(server.AddSystem(counter).value_or(false));
+
+  // The camera only renders if something is subscribed to it
+  transport::Node node;
+  std::function<void(const msgs::Image &)> cb = [](const msgs::Image &) {};
+  ASSERT_TRUE(node.Subscribe("/camera", cb));
+
+  const uint64_t before = warmUp(server, *counter);
+  ASSERT_GT(before, 0u) << "Rendering did not start";
+
+  // Creating the sensor forces a frame. Check the ones of its update rate.
+  ASSERT_TRUE(server.Run(true, 200, false));
+  EXPECT_GT(settledFrames(*counter), before);
 }

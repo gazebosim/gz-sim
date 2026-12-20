@@ -193,6 +193,11 @@ class gz::sim::systems::SensorsPrivate
   /// \brief Flag to signal if a rendering update must be done
   public: std::atomic<bool> forceUpdate { false };
 
+  /// \brief Set by ForceRender, from any thread. PostUpdate clears it when
+  /// it wakes the render thread for it, and it also starts rendering. It is
+  /// separate from forceUpdate because RunOnce clears that after each frame.
+  public: std::atomic<bool> renderRequested { false };
+
   /// \brief Thread that rendering will occur in
   public: std::thread renderThread;
 
@@ -462,6 +467,7 @@ void SensorsPrivate::RunOnce()
     {
       GZ_PROFILE("PreRender");
       this->eventManager->Emit<events::PreRender>();
+      this->eventManager->Emit<events::OnDemandPreRender>();
       this->scene->SetTime(this->updateTimeApplied);
       // Update the scene graph manually to improve performance
       // We only need to do this once per frame It is important to call
@@ -508,6 +514,7 @@ void SensorsPrivate::RunOnce()
       GZ_PROFILE("RunOnce");
       this->sensorManager.RunOnce(this->updateTimeApplied);
       this->eventManager->Emit<events::Render>();
+      this->eventManager->Emit<events::OnDemandRender>();
     }
 
     // re-enble sensors
@@ -524,6 +531,7 @@ void SensorsPrivate::RunOnce()
       // so we don't waste cycles doing one scene graph update per sensor
       this->scene->PostRender();
       this->eventManager->Emit<events::PostRender>();
+      this->eventManager->Emit<events::OnDemandPostRender>();
     }
 
     std::unique_lock<std::mutex> lk(this->sensorsMutex);
@@ -598,7 +606,7 @@ void SensorsPrivate::Stop()
 //////////////////////////////////////////////////
 void SensorsPrivate::ForceRender()
 {
-  this->forceUpdate = true;
+  this->renderRequested = true;
 }
 
 //////////////////////////////////////////////////
@@ -876,6 +884,18 @@ void Sensors::Configure(const Entity &/*_id*/,
   this->dataPtr->forceRenderConn = _eventMgr.Connect<events::ForceRender>(
       std::bind(&SensorsPrivate::ForceRender, this->dataPtr.get()));
 
+  // The first Connect or Emit of an event inserts it into the event
+  // manager's map, which has no lock. The render thread emits the on-demand
+  // events in every frame, so insert them now, before it starts. With no
+  // connections, Emit only inserts the event. With connections, the event is
+  // already in the map, and an Emit would call them outside the render thread.
+  if (_eventMgr.ConnectionCount<events::OnDemandPreRender>() == 0u)
+    _eventMgr.Emit<events::OnDemandPreRender>();
+  if (_eventMgr.ConnectionCount<events::OnDemandRender>() == 0u)
+    _eventMgr.Emit<events::OnDemandRender>();
+  if (_eventMgr.ConnectionCount<events::OnDemandPostRender>() == 0u)
+    _eventMgr.Emit<events::OnDemandPostRender>();
+
   // Kick off worker thread
   this->dataPtr->Run();
 }
@@ -953,7 +973,7 @@ void Sensors::PostUpdate(const UpdateInfo &_info,
   GZ_PROFILE("Sensors::PostUpdate");
   {
     if (!this->dataPtr->initialized &&
-        (this->dataPtr->forceUpdate ||
+        (this->dataPtr->renderRequested ||
          _ecm.HasComponentType(components::BoundingBoxCamera::typeId) ||
          _ecm.HasComponentType(components::Camera::typeId) ||
          _ecm.HasComponentType(components::DepthCamera::typeId) ||
@@ -995,7 +1015,9 @@ void Sensors::PostUpdate(const UpdateInfo &_info,
     // \todo(anyone) This currently forces scene tree updates at the sim update
     // rate which can be too frequent and causes a performance hit.
     // We should look into throttling render updates
-    bool hasRenderConnections =
+    // Connections to the OnDemand* render events don't count here: those
+    // systems ask for the frames they need with ForceRender.
+    const bool hasRenderConnections =
       (this->dataPtr->eventManager->ConnectionCount<events::PreRender>() > 0u ||
       this->dataPtr->eventManager->ConnectionCount<events::Render>() > 0u ||
       this->dataPtr->eventManager->ConnectionCount<events::PostRender>() > 0u);
@@ -1015,11 +1037,13 @@ void Sensors::PostUpdate(const UpdateInfo &_info,
     std::unordered_set<sensors::SensorId> sensorsWithPendingTriggers =
         this->dataPtr->SensorsWithPendingTrigger();
 
+    const bool renderRequested = this->dataPtr->renderRequested.exchange(false);
+
     // notify the render thread if updates are available
     if (hasRenderConnections ||
         this->dataPtr->nextUpdateTime <= _info.simTime ||
         this->dataPtr->renderUtil.PendingSensors() > 0 ||
-        this->dataPtr->forceUpdate ||
+        renderRequested ||
         !sensorsWithPendingTriggers.empty())
     {
       if (this->dataPtr->disableOnDrainedBattery)
@@ -1048,10 +1072,11 @@ void Sensors::PostUpdate(const UpdateInfo &_info,
       this->dataPtr->nextUpdateTime = this->dataPtr->NextUpdateTime(
           this->dataPtr->sensorsToUpdate, _info.simTime);
 
-      // Force scene tree update if there are sensors to be created or
-      // subscribes to the render events. This does not necessary force
-      // sensors to update. Only active sensors will be updated
-      this->dataPtr->forceUpdate =
+      // Render a frame and emit the render events, even with no active
+      // sensor, if there are sensors to be created, connections to the
+      // PreRender, Render or PostRender events, or a ForceRender request.
+      // Only active sensors will be updated.
+      this->dataPtr->forceUpdate = renderRequested ||
           (this->dataPtr->renderUtil.PendingSensors() > 0) ||
           hasRenderConnections;
 

@@ -172,7 +172,7 @@ TEST_F(SensorsFixture, SensorsBatteryState)
   sleep = 0;
   icount = 0u;
   dcount = 0u;
-  while ((icount < expectedImgCount || dcount << expectedImgCount)
+  while ((icount < expectedImgCount || dcount < expectedImgCount)
       && sleep++ < maxSleep)
   {
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
