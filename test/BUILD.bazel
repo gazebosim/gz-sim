@@ -180,6 +180,27 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "INTEGRATION_kinematic_force_torque_system",
+    srcs = ["integration/kinematic_force_torque_system.cc"],
+    env = {"GZ_BAZEL": "1"},
+    deps = [
+        ":Helpers",
+        "//:gz-sim",
+        "//:gz-sim-forcetorque-system-static",
+        "//:gz-sim-kinematic-force-torque-system-static",
+        "//:gz-sim-physics-system-static",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@gz-common",
+        "@gz-math",
+        "@gz-msgs",
+        "@gz-msgs//:gzmsgs_cc_proto",
+        "@gz-physics//bullet-featherstone:libgz-physics-bullet-featherstone-plugin-static",
+        "@sdformat",
+    ],
+)
+
 filegroup(
     name = "worlds",
     srcs = glob(["worlds/**"]),
