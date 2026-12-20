@@ -32,6 +32,9 @@
 #include <gz/gui/MainWindow.hh>
 #include <gz/transport/Node.hh>
 
+#include <QPointer>
+#include <QTimer>
+
 #include "gz/sim/Conversions.hh"
 #include "gz/sim/EntityComponentManager.hh"
 #include <gz/sim/gui/GuiEvents.hh>
