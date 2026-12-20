@@ -443,8 +443,17 @@ void ElevatorPrivate::OnCmdMsg(const msgs::Int32 &_msg)
   this->stateMachine->process_event(events::EnqueueNewTarget(_msg.data()));
 }
 
+//////////////////////////////////////////////////
+void Elevator::Reset(const UpdateInfo &/*_info*/,
+                     EntityComponentManager &/*_ecm*/)
+{
+  this->dataPtr->lastUpdateTime = std::chrono::steady_clock::duration::zero();
+  this->dataPtr->lastStatePubTime = std::chrono::steady_clock::duration::zero();
+}
+
 GZ_ADD_PLUGIN(Elevator, System, Elevator::ISystemConfigure,
-                    Elevator::ISystemPostUpdate)
+                    Elevator::ISystemPostUpdate,
+                    Elevator::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(Elevator, "gz::sim::systems::Elevator")
 }  // namespace systems
