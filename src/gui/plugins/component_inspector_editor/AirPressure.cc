@@ -20,6 +20,8 @@
 #include <gz/sim/components/AirPressureSensor.hh>
 #include <gz/sim/EntityComponentManager.hh>
 
+#include <QQmlContext>
+
 #include "AirPressure.hh"
 #include "ComponentInspectorEditor.hh"
 #include "Types.hh"

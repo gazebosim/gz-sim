@@ -26,6 +26,10 @@
 #include <gz/transport/Node.hh>
 #include <gz/transport/TopicUtils.hh>
 
+#include <QQmlContext>
+#include <QStandardItem>
+#include <QStandardItemModel>
+
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/JointAxis.hh"
 #include "gz/sim/components/JointPosition.hh"
