@@ -247,10 +247,6 @@ bool Server::Run(const bool _blocking, const uint64_t _iterations,
     return false;
   }
 
-  // Set the initial pause state of each simulation runner.
-  for (std::unique_ptr<SimulationRunner> &runner : this->dataPtr->simRunners)
-    runner->SetPaused(_paused);
-
   // Check the current state, and return early if preconditions are not met.
   {
     std::lock_guard<std::mutex> lock(this->dataPtr->runMutex);
@@ -260,34 +256,43 @@ bool Server::Run(const bool _blocking, const uint64_t _iterations,
       return false;
     }
 
+    if (this->dataPtr->signalReceived)
+      return false;
+
     // Do not allow running more than once.
     if (this->dataPtr->running)
     {
-      gzwarn << "The server is already runnnng.\n";
+      gzwarn << "The server is already running.\n";
       return false;
+    }
+
+    // Make sure two threads are not created
+    if (!_blocking && this->dataPtr->runThread.get_id() != std::thread::id())
+      return false;
+
+    // Set the initial pause state of each simulation runner.
+    for (std::unique_ptr<SimulationRunner> &runner : this->dataPtr->simRunners)
+      runner->SetPaused(_paused);
+
+    this->dataPtr->running = true;
+
+    if (!_blocking)
+    {
+      try
+      {
+        this->dataPtr->runThread =
+          std::thread(&ServerPrivate::Run, this->dataPtr.get(), _iterations);
+      }
+      catch (...)
+      {
+        this->dataPtr->running = false;
+        throw;
+      }
+      return true;
     }
   }
 
-  if (_blocking)
-    return this->dataPtr->Run(_iterations);
-
-  // Make sure two threads are not created
-  std::unique_lock<std::mutex> lock(this->dataPtr->runMutex);
-  if (this->dataPtr->runThread.get_id() == std::thread::id())
-  {
-    std::condition_variable cond;
-    this->dataPtr->runThread =
-      std::thread(&ServerPrivate::Run, this->dataPtr.get(), _iterations, &cond);
-
-    // Wait for the thread to start. We do this to guarantee that the
-    // running variable gets updated before this function returns. With
-    // a small number of iterations it is possible that the run thread
-    // successfully completes before this function returns.
-    cond.wait(lock, [this]() -> bool {return this->dataPtr->running;});
-    return true;
-  }
-
-  return false;
+  return this->dataPtr->Run(_iterations);
 }
 
 /////////////////////////////////////////////////

@@ -33,7 +33,6 @@
 #include "gz/sim/components/JointType.hh"
 #include "gz/sim/components/JointPosition.hh"
 #include "gz/sim/Server.hh"
-#include "gz/sim/SystemLoader.hh"
 #include "gz/sim/TestFixture.hh"
 #include "gz/sim/rendering/Events.hh"
 #include "gz/sim/Model.hh"
