@@ -307,8 +307,7 @@ TEST_F(SensorsFixture, HandleRemovedEntities)
       EXPECT_NE(sim::kNullEntity, modelEntity);
 
       // Remove the first model in the world
-      sim::SdfEntityCreator creator(*ecm, dummyEventMgr);
-      creator.RequestRemoveEntity(modelEntity, true);
+      ecm->RequestRemoveEntity(modelEntity, true);
     }
 
     server.Run(true, runIterations, false);
