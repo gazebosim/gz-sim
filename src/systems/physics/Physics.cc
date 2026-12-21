@@ -3843,10 +3843,33 @@ void PhysicsPrivate::ResetPhysics(EntityComponentManager &_ecm)
 
         // Assume initial joint position and velocities are zero
         // Reset the velocity
-        for (std::size_t i = 0; i < jointPhys->GetDegreesOfFreedom(); ++i)
+        const auto nDofs = jointPhys->GetDegreesOfFreedom();
+        for (std::size_t i = 0; i < nDofs; ++i)
         {
           jointPhys->SetVelocity(i, 0.0);
           jointPhys->SetPosition(i, 0.0);
+        }
+
+        // Restore joint position limits from SDF components
+        auto jointPosLimitsFeature =
+            this->entityJointMap
+                .EntityCast<JointPositionLimitsCommandFeatureList>(_entity);
+        if (jointPosLimitsFeature)
+        {
+          auto jointAxis = _ecm.Component<components::JointAxis>(_entity);
+          if (jointAxis && nDofs > 0)
+          {
+            jointPosLimitsFeature->SetMinPosition(0, jointAxis->Data().Lower());
+            jointPosLimitsFeature->SetMaxPosition(0, jointAxis->Data().Upper());
+          }
+          auto jointAxis2 = _ecm.Component<components::JointAxis2>(_entity);
+          if (jointAxis2 && nDofs > 1)
+          {
+            jointPosLimitsFeature->SetMinPosition(
+                1, jointAxis2->Data().Lower());
+            jointPosLimitsFeature->SetMaxPosition(
+                1, jointAxis2->Data().Upper());
+          }
         }
 
         return true;
