@@ -40,9 +40,7 @@
 #include "gz/sim/components/Name.hh"
 #include "test_config.hh"
 
-#include "plugins/MockSystem.hh"
 #include "../helpers/EnvTestFixture.hh"
-#include "../helpers/Relay.hh"
 #include "../helpers/Subscription.hh"
 #include "../helpers/Util.hh"
 
@@ -84,10 +82,10 @@ bool validMultipleCollisionContacts(const msgs::Contacts &_contacts)
 }
 
 /////////////////////////////////////////////////
-bool contactsFromEcm(const EntityComponentManager &_ecm,
-    msgs::Contacts &_contacts)
+std::optional<msgs::Contacts> contactsFromEcm(
+    const EntityComponentManager &_ecm)
 {
-  _contacts.Clear();
+  msgs::Contacts contacts;
 
   for (const auto &collisionName :
        {"collision_sphere1", "collision_sphere2"})
@@ -95,18 +93,18 @@ bool contactsFromEcm(const EntityComponentManager &_ecm,
     const auto collision = _ecm.EntityByComponents(
         components::Collision(), components::Name(collisionName));
     if (kNullEntity == collision)
-      return false;
+      return std::nullopt;
 
     const auto contactData =
         _ecm.Component<components::ContactSensorData>(collision);
     if (nullptr == contactData)
-      return false;
+      return std::nullopt;
 
     for (const auto &contact : contactData->Data().contact())
-      *_contacts.add_contact() = contact;
+      *contacts.add_contact() = contact;
   }
 
-  return true;
+  return contacts;
 }
 
 /////////////////////////////////////////////////
@@ -292,29 +290,27 @@ TEST_F(ContactSystemTest,
   using namespace std::chrono_literals;
   server.SetUpdatePeriod(1ns);
 
-  msgs::Contacts contacts;
-  test::Relay contactDataRecorder;
-  contactDataRecorder.OnPostUpdate(
-      [&](const UpdateInfo &, const EntityComponentManager &_ecm)
-      {
-        contactsFromEcm(_ecm, contacts);
-      });
-  server.AddSystem(contactDataRecorder.systemPtr);
-
   auto waitForContacts =
-      [&server, &contacts]()
+      [&server]()
       {
-        return test::StepUntil(server, 2000, [&]
+        return test::StepUntil(server, 2000, [&server]
         {
-          return validMultipleCollisionContacts(contacts);
+          auto ecm = server.EcmScope();
+          if (!ecm.Valid())
+            return false;
+          auto contacts = contactsFromEcm(*ecm);
+          if (!contacts)
+            return false;
+          return validMultipleCollisionContacts(*contacts);
         });
       };
 
   ASSERT_TRUE(waitForContacts());
 
   server.ResetAll();
+  // Step a few times to ensure the queued reset command is executed.
+  server.Run(true, 5, false);
 
-  contacts.Clear();
   ASSERT_TRUE(waitForContacts());
 }
 
