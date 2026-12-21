@@ -227,11 +227,13 @@ void ImuPrivate::CreateSensors(EntityComponentManager &_ecm)
 
   // Create IMUs for any IMU entity that does not yet have an ImuSensor
   // component.
-  _ecm.Each<components::Imu, components::ParentEntity, Exclude<ImuSensor>>(
+  _ecm.Each<components::Imu, components::ParentEntity>(
     [&](const Entity &_entity,
         components::Imu *_imu,
         components::ParentEntity *_parent)->bool
       {
+        if (_ecm.Component<ImuSensor>(_entity))
+          return true;
         this->AddSensor(_ecm, _entity, _imu, _parent);
         return true;
       });
