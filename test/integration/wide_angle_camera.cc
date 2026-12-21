@@ -28,7 +28,6 @@
 #include "gz/sim/Server.hh"
 #include "test_config.hh"
 
-#include "plugins/MockSystem.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 using namespace gz;

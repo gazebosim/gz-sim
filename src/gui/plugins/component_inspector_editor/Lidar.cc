@@ -20,6 +20,8 @@
 #include <gz/sim/components/GpuLidar.hh>
 #include <gz/sim/EntityComponentManager.hh>
 
+#include <QQmlContext>
+
 #include "ComponentInspectorEditor.hh"
 #include "Lidar.hh"
 #include "Types.hh"
