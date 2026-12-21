@@ -29,6 +29,10 @@
 #include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QWindow>
+
 #include "gz/sim/gui/Gui.hh"
 #include "test_config.hh"
 #include "QuickStartHandler.hh"

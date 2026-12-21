@@ -17,7 +17,7 @@
 #ifndef GZ_SIM_GUI_GUISYSTEM_HH_
 #define GZ_SIM_GUI_GUISYSTEM_HH_
 
-#include <QtCore>
+#include <QObject>
 
 #include <gz/sim/config.hh>
 #include <gz/sim/EntityComponentManager.hh>
