@@ -169,7 +169,7 @@ TEST_F(ComponentTest, ComponentTraits)
       components::NoClone>(PrivateComp::typeId));
 
   PrivateComp privComp(42);
-  EXPECT_EQ(nullptr, privComp.Clone());
+  EXPECT_NE(nullptr, privComp.Clone());
   std::ostringstream privOut;
   privComp.Serialize(privOut);
   EXPECT_EQ("", privOut.str());
@@ -188,7 +188,7 @@ TEST_F(ComponentTest, ComponentTraits)
   EXPECT_TRUE(components::Factory::Instance()->HasTrait<
       components::NoClone>(PrivateNoDataComp::typeId));
   PrivateNoDataComp privNoData;
-  EXPECT_EQ(nullptr, privNoData.Clone());
+  EXPECT_NE(nullptr, privNoData.Clone());
 
   // NoSerialize trait alone
   EXPECT_FALSE(NoSerializeTraitComp::HasTrait<components::PrivateTag>());
@@ -226,8 +226,8 @@ TEST_F(ComponentTest, ComponentTraits)
       components::NoClone>(NoCloneTraitComp::typeId));
 
   NoCloneTraitComp noCloneComp(77);
-  EXPECT_EQ(nullptr, noCloneComp.Clone());
-  EXPECT_EQ(nullptr,
+  EXPECT_NE(nullptr, noCloneComp.Clone());
+  EXPECT_NE(nullptr,
       components::Factory::Instance()->New(NoCloneTraitComp::typeId,
           &noCloneComp));
 }

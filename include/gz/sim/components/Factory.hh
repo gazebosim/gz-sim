@@ -92,7 +92,8 @@ namespace components
     public: virtual std::unique_ptr<BaseComponent> Create(
                 const components::BaseComponent *_data) const override
     {
-      return _data->Clone();
+      ComponentTypeT comp(*static_cast<const ComponentTypeT *>(_data));
+      return std::make_unique<ComponentTypeT>(comp);
     }
 
     /// \brief Documentation inherited

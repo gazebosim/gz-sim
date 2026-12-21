@@ -508,8 +508,9 @@ Entity EntityComponentManager::CloneImpl(Entity _entity, Entity _parent,
       continue;
 
     auto originalComp = this->ComponentImplementation(_entity, type);
-    if (auto clonedComp = originalComp->Clone())
-      this->CreateComponentImplementation(clonedEntity, type, clonedComp.get());
+    auto clonedComp = originalComp->Clone();
+
+    this->CreateComponentImplementation(clonedEntity, type, clonedComp.get());
   }
 
   // keep track of canonical link information (for clones of models, the cloned

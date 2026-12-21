@@ -634,8 +634,6 @@ namespace components
   std::unique_ptr<BaseComponent>
   Component<DataType, Identifier, Serializer>::Clone() const
   {
-    if constexpr (HasTrait<NoClone>())
-      return nullptr;
     Component<DataType, Identifier, Serializer> clonedComp(this->Data());
     return std::make_unique<Component<DataType, Identifier, Serializer>>(
         clonedComp);
@@ -669,8 +667,6 @@ namespace components
   std::unique_ptr<BaseComponent>
   Component<NoData, Identifier, Serializer>::Clone() const
   {
-    if constexpr (HasTrait<NoClone>())
-      return nullptr;
     return std::make_unique<Component<NoData, Identifier, Serializer>>();
   }
 
