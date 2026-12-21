@@ -616,8 +616,7 @@ namespace components
   void Component<DataType, Identifier, Serializer>::Serialize(
       std::ostream &_out) const
   {
-    if constexpr (!HasTrait<NoSerialize>())
-      Serializer::Serialize(_out, this->Data());
+    Serializer::Serialize(_out, this->Data());
   }
 
   //////////////////////////////////////////////////
@@ -625,8 +624,7 @@ namespace components
   void Component<DataType, Identifier, Serializer>::Deserialize(
       std::istream &_in)
   {
-    if constexpr (!HasTrait<NoSerialize>())
-      Serializer::Deserialize(_in, this->Data());
+    Serializer::Deserialize(_in, this->Data());
   }
 
   //////////////////////////////////////////////////
@@ -682,8 +680,7 @@ namespace components
   void Component<NoData, Identifier, Serializer>::Serialize(
       std::ostream &_out) const
   {
-    if constexpr (!HasTrait<NoSerialize>())
-      Serializer::Serialize(_out);
+    Serializer::Serialize(_out);
   }
 
   //////////////////////////////////////////////////
@@ -691,8 +688,7 @@ namespace components
   void Component<NoData, Identifier, Serializer>::Deserialize(
       std::istream &_in)
   {
-    if constexpr (!HasTrait<NoSerialize>())
-      Serializer::Deserialize(_in);
+    Serializer::Deserialize(_in);
   }
 }
 }

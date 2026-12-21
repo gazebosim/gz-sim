@@ -738,8 +738,7 @@ bool EntityComponentManager::RemoveComponent(
 
   storage->remove(_entity);
 
-  if (!components::Factory::Instance()->HasType(_typeId) ||
-      components::Factory::Instance()->HasTrait<components::NoSerialize>(
+  if (components::Factory::Instance()->HasTrait<components::NoSerialize>(
           _typeId))
   {
     return true;
@@ -1777,8 +1776,7 @@ void EntityComponentManager::SetChanged(
     const Entity _entity, const ComponentTypeId _type,
     sim::ComponentState _c)
 {
-  if (!components::Factory::Instance()->HasType(_type) ||
-      components::Factory::Instance()->HasTrait<components::NoSerialize>(_type))
+  if (components::Factory::Instance()->HasTrait<components::NoSerialize>(_type))
   {
     return;
   }

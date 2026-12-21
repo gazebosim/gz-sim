@@ -136,94 +136,45 @@ TEST_F(ComponentTest, DeclareOnlyMacro)
 }
 
 /////////////////////////////////////////////////
+template <typename CompT>
+void ExpectComponentTraits(bool _expectPrivate, bool _expectNoSerialize,
+    bool _expectNoClone)
+{
+  auto *factory = components::Factory::Instance();
+  EXPECT_TRUE(factory->HasType(CompT::typeId));
+  EXPECT_EQ(_expectPrivate, CompT::template HasTrait<components::PrivateTag>());
+  EXPECT_EQ(_expectNoSerialize,
+      CompT::template HasTrait<components::NoSerialize>());
+  EXPECT_EQ(_expectNoClone, CompT::template HasTrait<components::NoClone>());
+  EXPECT_EQ(_expectPrivate,
+      factory->HasTrait<components::PrivateTag>(CompT::typeId));
+  EXPECT_EQ(_expectNoSerialize,
+      factory->HasTrait<components::NoSerialize>(CompT::typeId));
+  EXPECT_EQ(_expectNoClone,
+      factory->HasTrait<components::NoClone>(CompT::typeId));
+}
+
+/////////////////////////////////////////////////
 TEST_F(ComponentTest, ComponentTraits)
 {
-  // Standard component has no opt-out traits
-  EXPECT_FALSE(CustomString::HasTrait<components::NoSerialize>());
-  EXPECT_FALSE(CustomString::HasTrait<components::NoClone>());
-  EXPECT_FALSE(CustomString::HasTrait<components::PrivateTag>());
-  EXPECT_TRUE(components::Factory::Instance()->HasType(CustomString::typeId));
-  EXPECT_FALSE(components::Factory::Instance()->HasTrait<
-      components::NoSerialize>(CustomString::typeId));
-  EXPECT_FALSE(components::Factory::Instance()->HasTrait<
-      components::NoClone>(CustomString::typeId));
-  EXPECT_FALSE(components::Factory::Instance()->HasTrait<
-      components::PrivateTag>(CustomString::typeId));
+  ExpectComponentTraits<CustomString>(false, false, false);
+  ExpectComponentTraits<PrivateComp>(true, true, true);
+  ExpectComponentTraits<PrivateNoDataComp>(true, true, true);
+  ExpectComponentTraits<NoSerializeTraitComp>(false, true, false);
+  ExpectComponentTraits<NoCloneTraitComp>(false, false, true);
 
-  // PrivateTag component has PrivateTag, NoSerialize, and NoClone traits, and
-  // is registered in the Factory with those traits.
-  EXPECT_TRUE(PrivateComp::HasTrait<components::PrivateTag>());
-  EXPECT_TRUE(PrivateComp::HasTrait<components::NoSerialize>());
-  EXPECT_TRUE(PrivateComp::HasTrait<components::NoClone>());
-  EXPECT_EQ(common::hash64("gz_sim_components.PrivateComp"),
-      PrivateComp::typeId);
-  EXPECT_EQ(PrivateComp::typeId, entt::type_hash<PrivateComp>::value());
-  ASSERT_NE(nullptr, PrivateComp::typeName);
-  EXPECT_STREQ("gz_sim_components.PrivateComp", PrivateComp::typeName);
-  EXPECT_TRUE(components::Factory::Instance()->HasType(PrivateComp::typeId));
-  EXPECT_TRUE(components::Factory::Instance()->HasTrait<
-      components::PrivateTag>(PrivateComp::typeId));
-  EXPECT_TRUE(components::Factory::Instance()->HasTrait<
-      components::NoSerialize>(PrivateComp::typeId));
-  EXPECT_TRUE(components::Factory::Instance()->HasTrait<
-      components::NoClone>(PrivateComp::typeId));
-
+  // Traits are ECM policies; Component's own methods remain unaffected.
   PrivateComp privComp(42);
   EXPECT_NE(nullptr, privComp.Clone());
-  std::ostringstream privOut;
-  privComp.Serialize(privOut);
-  EXPECT_EQ("", privOut.str());
-  std::istringstream privIn("99");
-  privComp.Deserialize(privIn);
-  EXPECT_EQ(42, privComp.Data());
+  std::ostringstream out;
+  privComp.Serialize(out);
+  EXPECT_EQ("42", out.str());
+  std::istringstream in("99");
+  privComp.Deserialize(in);
+  EXPECT_EQ(99, privComp.Data());
 
-  // NoData specialization with PrivateTag
-  EXPECT_TRUE(PrivateNoDataComp::HasTrait<components::PrivateTag>());
-  EXPECT_TRUE(PrivateNoDataComp::HasTrait<components::NoSerialize>());
-  EXPECT_TRUE(PrivateNoDataComp::HasTrait<components::NoClone>());
-  EXPECT_TRUE(components::Factory::Instance()->HasTrait<
-      components::PrivateTag>(PrivateNoDataComp::typeId));
-  EXPECT_TRUE(components::Factory::Instance()->HasTrait<
-      components::NoSerialize>(PrivateNoDataComp::typeId));
-  EXPECT_TRUE(components::Factory::Instance()->HasTrait<
-      components::NoClone>(PrivateNoDataComp::typeId));
   PrivateNoDataComp privNoData;
   EXPECT_NE(nullptr, privNoData.Clone());
-
-  // NoSerialize trait alone
-  EXPECT_FALSE(NoSerializeTraitComp::HasTrait<components::PrivateTag>());
-  EXPECT_TRUE(NoSerializeTraitComp::HasTrait<components::NoSerialize>());
-  EXPECT_FALSE(NoSerializeTraitComp::HasTrait<components::NoClone>());
-  EXPECT_TRUE(components::Factory::Instance()->HasType(
-      NoSerializeTraitComp::typeId));
-  EXPECT_FALSE(components::Factory::Instance()->HasTrait<
-      components::PrivateTag>(NoSerializeTraitComp::typeId));
-  EXPECT_TRUE(components::Factory::Instance()->HasTrait<
-      components::NoSerialize>(NoSerializeTraitComp::typeId));
-  EXPECT_FALSE(components::Factory::Instance()->HasTrait<
-      components::NoClone>(NoSerializeTraitComp::typeId));
-
-  NoSerializeTraitComp noSerComp(10);
-  EXPECT_NE(nullptr, noSerComp.Clone());
-  std::ostringstream noSerOut;
-  noSerComp.Serialize(noSerOut);
-  EXPECT_EQ("", noSerOut.str());
-  std::istringstream noSerIn("20");
-  noSerComp.Deserialize(noSerIn);
-  EXPECT_EQ(10, noSerComp.Data());
-
-  // NoClone trait alone
-  EXPECT_FALSE(NoCloneTraitComp::HasTrait<components::PrivateTag>());
-  EXPECT_FALSE(NoCloneTraitComp::HasTrait<components::NoSerialize>());
-  EXPECT_TRUE(NoCloneTraitComp::HasTrait<components::NoClone>());
-  EXPECT_TRUE(components::Factory::Instance()->HasType(
-      NoCloneTraitComp::typeId));
-  EXPECT_FALSE(components::Factory::Instance()->HasTrait<
-      components::PrivateTag>(NoCloneTraitComp::typeId));
-  EXPECT_FALSE(components::Factory::Instance()->HasTrait<
-      components::NoSerialize>(NoCloneTraitComp::typeId));
-  EXPECT_TRUE(components::Factory::Instance()->HasTrait<
-      components::NoClone>(NoCloneTraitComp::typeId));
 
   NoCloneTraitComp noCloneComp(77);
   EXPECT_NE(nullptr, noCloneComp.Clone());

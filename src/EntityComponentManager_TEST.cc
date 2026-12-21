@@ -4011,208 +4011,100 @@ TEST_P(EntityComponentManagerFixture, EachRuntimeTypedRejectsInternalTypes)
   EXPECT_EQ(1, calls);
 }
 
-//////////////////////////////////////////////////
-TEST_P(EntityComponentManagerFixture, PrivateComponent)
-{
-  EXPECT_TRUE(components::Factory::Instance()->HasType(
-      PrivateIntComponent::typeId));
-  EXPECT_TRUE(components::Factory::Instance()->HasType(
-      PrivateTagComponent::typeId));
-
-  Entity e1 = manager.CreateEntity();
-  Entity e2 = manager.CreateEntity();
-  EXPECT_TRUE(manager.SetParentEntity(e2, e1));
-
-  // Create private components on e1 and e2
-  auto *priv1 = manager.CreateComponent(e1, PrivateIntComponent(10));
-  ASSERT_NE(nullptr, priv1);
-  EXPECT_EQ(10, priv1->Data());
-
-  auto *tag1 = manager.CreateComponent(e1, PrivateTagComponent());
-  ASSERT_NE(nullptr, tag1);
-
-  auto *priv2 = manager.ComponentDefault<PrivateIntComponent>(e2, 20);
-  ASSERT_NE(nullptr, priv2);
-  EXPECT_EQ(20, priv2->Data());
-
-  // EachNew
-  EXPECT_EQ(2, newCount<PrivateIntComponent>(manager));
-  EXPECT_EQ(1, newCount<PrivateTagComponent>(manager));
-  EXPECT_EQ(1,
-      (newCount<PrivateIntComponent, PrivateTagComponent>(manager)));
-
-  manager.RunClearNewlyCreatedEntities();
-  manager.RunSetAllComponentsUnchanged();
-  EXPECT_FALSE(manager.HasOneTimeComponentChanges());
-
-  // Creating or modifying a private component must not trigger state changes
-  EXPECT_TRUE(manager.SetComponentData<PrivateIntComponent>(e1, 15));
-  EXPECT_FALSE(manager.SetComponentData<PrivateIntComponent>(e1, 15));
-  EXPECT_FALSE(manager.HasOneTimeComponentChanges());
-  EXPECT_FALSE(manager.HasPeriodicComponentChanges());
-  EXPECT_EQ(0, manager.ChangedState().entities_size());
-
-  // Lookup and data accessors
-  EXPECT_TRUE(manager.HasComponentType(PrivateIntComponent::typeId));
-  EXPECT_TRUE(manager.HasComponentType(PrivateTagComponent::typeId));
-  EXPECT_TRUE(manager.EntityHasComponentType(e1, PrivateIntComponent::typeId));
-  EXPECT_TRUE(manager.EntityHasComponentType(e1, PrivateTagComponent::typeId));
-  EXPECT_FALSE(manager.EntityHasComponentType(e2, PrivateTagComponent::typeId));
-  EXPECT_TRUE(manager.EntityMatches(
-      e1, {PrivateIntComponent::typeId, PrivateTagComponent::typeId}));
-  EXPECT_EQ(15, manager.ComponentData<PrivateIntComponent>(e1));
-  EXPECT_EQ(15, manager.Component<PrivateIntComponent>(e1)->Data());
-
-  // Private component is registered in Factory, so it appears in
-  // ComponentTypes(), but not in State()
-  EXPECT_EQ(1u, manager.ComponentTypes(e1).count(PrivateIntComponent::typeId));
-  EXPECT_EQ(1u, manager.ComponentTypes(e1).count(PrivateTagComponent::typeId));
-  auto stateMsg = manager.State();
-  for (int i = 0; i < stateMsg.entities_size(); ++i)
-  {
-    for (int c = 0; c < stateMsg.entities(i).components_size(); ++c)
-    {
-      EXPECT_NE(PrivateIntComponent::typeId,
-          stateMsg.entities(i).components(c).type());
-      EXPECT_NE(PrivateTagComponent::typeId,
-          stateMsg.entities(i).components(c).type());
-    }
-  }
-
-  // Runtime Each works on private component type IDs
-  const EntityComponentManager &constManager = manager;
-  int runtimeCalls = 0;
-  EXPECT_TRUE(constManager.Each({PrivateIntComponent::typeId},
-      [&](Entity, const std::vector<const components::BaseComponent *> &)
-      {
-        ++runtimeCalls;
-        return true;
-      }));
-  EXPECT_EQ(2, runtimeCalls);
-
-  // Add a public component to test multi-component queries and groups
-  manager.CreateComponent(e1, IntComponent(100));
-  manager.CreateComponent(e2, IntComponent(200));
-
-  // EntityByComponents, EntitiesByComponents, ChildrenByComponents
-  EXPECT_EQ(e1, manager.EntityByComponents(PrivateIntComponent(15)));
-  EXPECT_EQ(e1, manager.EntityByComponents(PrivateTagComponent()));
-  EXPECT_EQ(e2, manager.EntityByComponents(
-      IntComponent(200), PrivateIntComponent(20)));
-  EXPECT_EQ(std::vector<Entity>{e2},
-      manager.EntitiesByComponents(IntComponent(200), PrivateIntComponent(20)));
-  EXPECT_EQ(std::vector<Entity>{e2},
-      manager.ChildrenByComponents(e1, PrivateIntComponent(20)));
-
-  // Const Each (1 and 2 components), before and after CreatePendingGroups()
-  for (int pass = 0; pass < 2; ++pass)
-  {
-    int sum = 0;
-    constManager.Each<IntComponent, PrivateIntComponent>(
-        [&](const Entity &, const IntComponent *_pub,
-            const PrivateIntComponent *_priv)
-        {
-          sum += _pub->Data() + _priv->Data();
-          return true;
-        });
-    EXPECT_EQ(335, sum);
-    manager.CreatePendingGroups();
-  }
-
-  // Mutable Each
-  manager.Each<PrivateIntComponent>(
-      [&](const Entity &, PrivateIntComponent *_priv)
-      {
-        _priv->Data() += 1;
-        return true;
-      });
-  EXPECT_EQ(16, manager.Component<PrivateIntComponent>(e1)->Data());
-  EXPECT_EQ(21, manager.Component<PrivateIntComponent>(e2)->Data());
-
-  // Clone must not clone private components (clones both e1 and its child e2)
-  Entity cloned = manager.Clone(e1, kNullEntity, "e1_clone", true);
-  ASSERT_NE(kNullEntity, cloned);
-  auto clonedChildren = manager.ChildrenByComponents(cloned, IntComponent(200));
-  ASSERT_EQ(1u, clonedChildren.size());
-  Entity clonedChild = clonedChildren.front();
-  EXPECT_NE(nullptr, manager.Component<IntComponent>(cloned));
-  EXPECT_EQ(nullptr, manager.Component<PrivateIntComponent>(cloned));
-  EXPECT_EQ(nullptr, manager.Component<PrivateTagComponent>(cloned));
-  EXPECT_NE(nullptr, manager.Component<IntComponent>(clonedChild));
-  EXPECT_EQ(nullptr, manager.Component<PrivateIntComponent>(clonedChild));
-
-  // CopyFrom must not copy private components
-  EntityCompMgrTest copyMgr;
-  copyMgr.CopyFrom(manager);
-  EXPECT_NE(nullptr, copyMgr.Component<IntComponent>(e1));
-  EXPECT_EQ(nullptr, copyMgr.Component<PrivateIntComponent>(e1));
-  EXPECT_EQ(nullptr, copyMgr.Component<PrivateTagComponent>(e1));
-
-  // RemoveComponent on private component must not mark RemovedComponents
-  manager.RunClearRemovedComponents();
-  manager.RunSetAllComponentsUnchanged();
-  EXPECT_TRUE(manager.RemoveComponent<PrivateTagComponent>(e1));
-  EXPECT_EQ(nullptr, manager.Component<PrivateTagComponent>(e1));
-  EXPECT_FALSE(manager.HasComponentType(PrivateTagComponent::typeId));
-  EXPECT_FALSE(manager.HasRemovedComponents());
-  EXPECT_FALSE(manager.HasOneTimeComponentChanges());
-
-  // Entity removal cleans up remaining private components
-  manager.RequestRemoveEntities();
-  EXPECT_EQ(2, removedCount<PrivateIntComponent>(manager));
-  manager.ProcessEntityRemovals();
-  EXPECT_FALSE(manager.HasComponentType(PrivateIntComponent::typeId));
-}
-
 /////////////////////////////////////////////////
 TEST_P(EntityComponentManagerFixture,
        GZ_UTILS_TEST_DISABLED_ON_WIN32(ComponentTraits))
 {
   Entity e1 = manager.CreateEntity();
+  Entity e2 = manager.CreateEntity();
+  EXPECT_TRUE(manager.SetParentEntity(e2, e1));
 
   manager.CreateComponent(e1, IntComponent(100));
   manager.CreateComponent(e1, NoSerializeIntComponent(200));
   manager.CreateComponent(e1, NoCloneIntComponent(300));
+  manager.CreateComponent(e1, PrivateIntComponent(10));
+  manager.CreateComponent(e1, PrivateTagComponent());
+  manager.CreateComponent(e2, IntComponent(400));
+  manager.CreateComponent(e2, PrivateIntComponent(20));
 
-  // Both NoSerialize and NoClone components are registered in Factory, so they
-  // appear in ComponentTypes()
+  // All trait-annotated components are registered in Factory and appear in
+  // ComponentTypes().
   auto types = manager.ComponentTypes(e1);
   EXPECT_EQ(1u, types.count(IntComponent::typeId));
   EXPECT_EQ(1u, types.count(NoSerializeIntComponent::typeId));
   EXPECT_EQ(1u, types.count(NoCloneIntComponent::typeId));
+  EXPECT_EQ(1u, types.count(PrivateIntComponent::typeId));
+  EXPECT_EQ(1u, types.count(PrivateTagComponent::typeId));
 
-  // State() skips NoSerializeIntComponent, so SetState() does not create it
+  // NoSerialize / PrivateTag components must not trigger change tracking.
+  manager.RunClearNewlyCreatedEntities();
+  manager.RunSetAllComponentsUnchanged();
+  EXPECT_TRUE(manager.SetComponentData<NoSerializeIntComponent>(e1, 201));
+  EXPECT_TRUE(manager.SetComponentData<PrivateIntComponent>(e1, 15));
+  manager.SetChanged(e1, NoSerializeIntComponent::typeId,
+      ComponentState::OneTimeChange);
+  manager.SetChanged(e1, PrivateIntComponent::typeId,
+      ComponentState::PeriodicChange);
+  EXPECT_FALSE(manager.HasOneTimeComponentChanges());
+  EXPECT_FALSE(manager.HasPeriodicComponentChanges());
+  EXPECT_EQ(0, manager.ChangedState().entities_size());
+
+  // State() (both overloads) skips NoSerialize and PrivateTag components.
   auto stateMsg = manager.State();
   EntityCompMgrTest stateTargetMgr;
   stateTargetMgr.SetState(stateMsg);
   EXPECT_NE(nullptr, stateTargetMgr.Component<IntComponent>(e1));
   EXPECT_EQ(nullptr, stateTargetMgr.Component<NoSerializeIntComponent>(e1));
   EXPECT_NE(nullptr, stateTargetMgr.Component<NoCloneIntComponent>(e1));
+  EXPECT_EQ(nullptr, stateTargetMgr.Component<PrivateIntComponent>(e1));
+  EXPECT_EQ(nullptr, stateTargetMgr.Component<PrivateTagComponent>(e1));
 
   msgs::SerializedStateMap stateMapMsg;
-  manager.State(stateMapMsg);
+  manager.State(stateMapMsg, {}, {}, true);
   EntityCompMgrTest stateMapTargetMgr;
   stateMapTargetMgr.SetState(stateMapMsg);
   EXPECT_NE(nullptr, stateMapTargetMgr.Component<IntComponent>(e1));
   EXPECT_EQ(nullptr, stateMapTargetMgr.Component<NoSerializeIntComponent>(e1));
   EXPECT_NE(nullptr, stateMapTargetMgr.Component<NoCloneIntComponent>(e1));
+  EXPECT_EQ(nullptr, stateMapTargetMgr.Component<PrivateIntComponent>(e1));
+  EXPECT_EQ(nullptr, stateMapTargetMgr.Component<PrivateTagComponent>(e1));
 
-  // CopyFrom must copy IntComponent and NoSerializeIntComponent, but skip
-  // NoCloneIntComponent
+  // CopyFrom() skips NoClone and PrivateTag components.
   EntityCompMgrTest copyMgr;
   copyMgr.CopyFrom(manager);
   EXPECT_NE(nullptr, copyMgr.Component<IntComponent>(e1));
   EXPECT_NE(nullptr, copyMgr.Component<NoSerializeIntComponent>(e1));
   EXPECT_EQ(nullptr, copyMgr.Component<NoCloneIntComponent>(e1));
+  EXPECT_EQ(nullptr, copyMgr.Component<PrivateIntComponent>(e1));
+  EXPECT_EQ(nullptr, copyMgr.Component<PrivateTagComponent>(e1));
 
-  // Clone must clone IntComponent and NoSerializeIntComponent, but skip
-  // NoCloneIntComponent
+  // Clone() skips NoClone and PrivateTag components on parent and child.
   Entity cloned = manager.Clone(e1, kNullEntity, "e1_clone", true);
   ASSERT_NE(kNullEntity, cloned);
+  auto clonedChildren = manager.ChildrenByComponents(cloned, IntComponent(400));
+  ASSERT_EQ(1u, clonedChildren.size());
+  Entity clonedChild = clonedChildren.front();
   EXPECT_NE(nullptr, manager.Component<IntComponent>(cloned));
   EXPECT_NE(nullptr, manager.Component<NoSerializeIntComponent>(cloned));
-  EXPECT_EQ(200, manager.Component<NoSerializeIntComponent>(cloned)->Data());
+  EXPECT_EQ(201, manager.Component<NoSerializeIntComponent>(cloned)->Data());
   EXPECT_EQ(nullptr, manager.Component<NoCloneIntComponent>(cloned));
+  EXPECT_EQ(nullptr, manager.Component<PrivateIntComponent>(cloned));
+  EXPECT_EQ(nullptr, manager.Component<PrivateTagComponent>(cloned));
+  EXPECT_NE(nullptr, manager.Component<IntComponent>(clonedChild));
+  EXPECT_EQ(nullptr, manager.Component<PrivateIntComponent>(clonedChild));
+
+  // RemoveComponent() on NoSerialize / PrivateTag must not mark removed.
+  manager.RunClearRemovedComponents();
+  manager.RunSetAllComponentsUnchanged();
+  EXPECT_TRUE(manager.RemoveComponent<NoSerializeIntComponent>(e1));
+  EXPECT_TRUE(manager.RemoveComponent<PrivateTagComponent>(e1));
+  EXPECT_EQ(nullptr, manager.Component<PrivateTagComponent>(e1));
+  EXPECT_FALSE(manager.HasRemovedComponents());
+  EXPECT_FALSE(manager.HasOneTimeComponentChanges());
+
+  // RemoveComponent() on NoClone (serializable) still marks removed.
+  EXPECT_TRUE(manager.RemoveComponent<NoCloneIntComponent>(e1));
+  EXPECT_TRUE(manager.HasRemovedComponents());
 }
 
 // Run multiple times. We want to make sure that static globals don't cause

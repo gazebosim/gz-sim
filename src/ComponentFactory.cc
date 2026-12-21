@@ -54,7 +54,11 @@ Factory *Factory::Instance()
 
 void Factory::SetTraitFlags(ComponentTypeId _typeId, uint32_t _flags)
 {
-  TraitFlagsMap()[_typeId] = _flags;
+  auto &flags = TraitFlagsMap();
+  if (_flags != 0u)
+    flags[_typeId] = _flags;
+  else if (!flags.empty())
+    flags.erase(_typeId);
 }
 
 uint32_t Factory::TraitFlags(ComponentTypeId _typeId)
@@ -64,11 +68,4 @@ uint32_t Factory::TraitFlags(ComponentTypeId _typeId)
     return 0u;
   auto it = flags.find(_typeId);
   return it != flags.end() ? it->second : 0u;
-}
-
-void Factory::ClearTraitFlags(ComponentTypeId _typeId)
-{
-  auto &flags = TraitFlagsMap();
-  if (!flags.empty())
-    flags.erase(_typeId);
 }

@@ -355,7 +355,7 @@ namespace components
         if (it->second.Empty())
         {
           this->compsById.erase(it);
-          ClearTraitFlags(_typeId);
+          SetTraitFlags(_typeId, 0u);
         }
       }
     }
@@ -484,16 +484,12 @@ namespace components
         return 0u;
     }
 
-    /// \brief Store trait flags for a component type ID.
+    /// \brief Store trait flags for a component type ID (0 clears entry).
     private: GZ_SIM_VISIBLE static void SetTraitFlags(
         ComponentTypeId _typeId, uint32_t _flags);
 
     /// \brief Get stored trait flags for a component type ID.
     private: GZ_SIM_VISIBLE static uint32_t TraitFlags(ComponentTypeId _typeId);
-
-    /// \brief Clear stored trait flags for a component type ID.
-    private: GZ_SIM_VISIBLE static void ClearTraitFlags(
-        ComponentTypeId _typeId);
 
     // Since the copy constructors are deleted, we need to explicitly declare a
     // default constructor.
@@ -574,7 +570,7 @@ class GzSimComponents##_classname \
         ::gz::sim::components::RegistrationObjectId(this)); \
   } \
 }; \
-[[maybe_unused]] static GzSimComponents##_classname\
+static GzSimComponents##_classname\
   GzSimComponentsInitializer##_classname;
 
 /// \brief Component declaration macro for components defined in headers
