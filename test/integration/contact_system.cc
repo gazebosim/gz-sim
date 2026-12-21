@@ -308,6 +308,8 @@ TEST_F(ContactSystemTest,
   ASSERT_TRUE(waitForContacts());
 
   server.ResetAll();
+  // Step a few times to ensure the queued reset command is executed.
+  server.Run(true, 5, false);
 
   ASSERT_TRUE(waitForContacts());
 }
