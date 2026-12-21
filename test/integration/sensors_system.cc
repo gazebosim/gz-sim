@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <mutex>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -56,12 +57,16 @@ using namespace gz;
 using namespace std::chrono_literals;
 namespace components = gz::sim::components;
 
+// Protects g_sensorEntityIds and g_scene. OnPostRender is called from the
+// render thread, which can still be running after server.Run returns.
+std::mutex g_mutex;
 std::unordered_set<sim::Entity> g_sensorEntityIds;
 rendering::ScenePtr g_scene;
 
 /////////////////////////////////////////////////
 void OnPostRender()
 {
+  std::lock_guard<std::mutex> lock(g_mutex);
   if (!g_scene)
   {
     g_scene = rendering::sceneFromFirstRenderEngine();
@@ -284,12 +289,13 @@ TEST_F(SensorsFixture, HandleRemovedEntities)
   {
     auto ecm = server.EcmScope();
     ASSERT_TRUE(ecm.Valid());
+    std::lock_guard<std::mutex> lock(g_mutex);
     testSensorEntityIds(*ecm, g_sensorEntityIds);
     testSensorTopicComponents(*ecm, g_sensorEntityIds, publishedTopics);
-  }
 
-  g_sensorEntityIds.clear();
-  g_scene.reset();
+    g_sensorEntityIds.clear();
+    g_scene.reset();
+  }
 
   // We won't use the event manager but it's required to create an
   // SdfEntityCreator
