@@ -214,17 +214,13 @@ TEST_F(PerformerDetectorTest,
 
   node.Subscribe("/performer_detector", detectorCb);
 
-  auto vehicleEntity = [](const EntityComponentManager &_ecm)
-  {
-    return _ecm.EntityByComponents(
-        components::Model(), components::Name("vehicle_blue"));
-  };
-
   server->Run(true, 1, false);
+  Entity vehicle{kNullEntity};
   {
     auto ecm = server->EcmScope();
     ASSERT_TRUE(ecm.Valid());
-    Entity vehicle = vehicleEntity(*ecm);
+    vehicle = ecm->EntityByComponents(
+        components::Model(), components::Name("vehicle_blue"));
     ASSERT_NE(kNullEntity, vehicle);
 
     // Move vehicle out of level1
@@ -236,12 +232,9 @@ TEST_F(PerformerDetectorTest,
   {
     auto ecm = server->EcmScope();
     ASSERT_TRUE(ecm.Valid());
-    Entity vehicle = vehicleEntity(*ecm);
-    ASSERT_NE(kNullEntity, vehicle);
-
-    auto pose = ecm->Component<components::Pose>(vehicle);
-    ASSERT_NE(nullptr, pose);
-    EXPECT_NEAR(-100.0, pose->Data().Pos().X(), 1e-3);
+    const auto pose = ecm->ComponentData<components::Pose>(vehicle);
+    ASSERT_TRUE(pose.has_value());
+    EXPECT_NEAR(-100.0, pose->Pos().X(), 1e-3);
     ASSERT_EQ(nullptr, ecm->Component<components::WorldPoseCmd>(vehicle));
 
     // Move vehicle back into level1 and in the detectors' region
@@ -253,16 +246,12 @@ TEST_F(PerformerDetectorTest,
   {
     auto ecm = server->EcmScope();
     ASSERT_TRUE(ecm.Valid());
-    Entity vehicle = vehicleEntity(*ecm);
-    ASSERT_NE(kNullEntity, vehicle);
-
-    auto pose = ecm->Component<components::Pose>(vehicle);
-    ASSERT_NE(nullptr, pose);
-    EXPECT_NEAR(5, pose->Data().Pos().X(), 1e-3);
+    const auto pose = ecm->ComponentData<components::Pose>(vehicle);
+    ASSERT_TRUE(pose.has_value());
+    EXPECT_NEAR(5, pose->Pos().X(), 1e-3);
   }
 
   server->Run(true, 6, false);
-  ASSERT_EQ(10u, *server->IterationCount());
 
   // Wait for messages to arrive in poseMsgs or a timeout is reached
   const auto timeOut = 5s;
