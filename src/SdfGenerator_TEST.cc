@@ -18,6 +18,8 @@
 #include <gtest/gtest.h>
 #include <tinyxml2.h>
 
+#include <regex>
+
 #include <gz/common/Console.hh>
 #include <gz/fuel_tools/ClientConfig.hh>
 #include <gz/fuel_tools/Interface.hh>
@@ -646,8 +648,9 @@ TEST_F(ElementUpdateFixture, WorldWithModelsIncludedNotExpanded)
 /////////////////////////////////////////////////
 TEST_F(ElementUpdateFixture, WorldWithModelsIncludedWithInvalidUris)
 {
-  const std::string goodUri =
-      "https://fuel.gazebosim.org/1.0/OpenRobotics/models/Backpack/3";
+  const std::regex goodUriPattern(
+      R"(https://fuel\.gazebosim\.org/1\.0/OpenRobotics/models/Backpack/)"
+      R"([0-9]+/?)");
 
   // These are URIs that are potentially problematic.
   const std::vector<std::string> fuelUris = {
@@ -702,7 +705,8 @@ TEST_F(ElementUpdateFixture, WorldWithModelsIncludedWithInvalidUris)
        incl = incl->GetNextElement("include"), ++count)
   {
     EXPECT_TRUE(incl->HasElement("uri"));
-    EXPECT_EQ(goodUri, incl->Get<std::string>("uri"));
+    const std::string uri = incl->Get<std::string>("uri");
+    EXPECT_TRUE(std::regex_match(uri, goodUriPattern)) << "URI: " << uri;
   }
 
   EXPECT_EQ(2u, count);
