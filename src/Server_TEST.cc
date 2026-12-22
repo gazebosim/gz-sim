@@ -1532,3 +1532,25 @@ TEST_F(ServerTest, GuardMutualExclusionWithRun)
   EXPECT_TRUE(runFinished.load());
   EXPECT_EQ(1u, *server.IterationCount());
 }
+
+/////////////////////////////////////////////////
+TEST_F(ServerTest, RunNonBlockingSingleIteration)
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(TestWorldSansPhysics::World());
+  serverConfig.SetWaitForAssets(true);
+
+  for (int i = 0; i < 10; ++i)
+  {
+    sim::Server server(serverConfig);
+    server.SetUpdatePeriod(1ns);
+
+    ASSERT_TRUE(server.Run(false, 1, false));
+    EXPECT_TRUE(test::WaitUntil(5s, [&]() { return !server.Running(); }));
+    EXPECT_FALSE(server.Running());
+    ASSERT_TRUE(server.Running(0).has_value());
+    EXPECT_FALSE(*server.Running(0));
+    ASSERT_TRUE(server.IterationCount().has_value());
+    EXPECT_EQ(1u, *server.IterationCount());
+  }
+}
