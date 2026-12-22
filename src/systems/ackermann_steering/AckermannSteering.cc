@@ -25,6 +25,7 @@
 #include <gz/msgs/pose_v.pb.h>
 #include <gz/msgs/twist.pb.h>
 
+#include <chrono>
 #include <mutex>
 #include <set>
 #include <string>
@@ -224,6 +225,16 @@ class gz::sim::systems::AckermannSteeringPrivate
   /// \brief A mutex to protect the target velocity command.
   public: std::mutex mutex;
 
+  /// \brief Maximum age of a command. duration::max() means disabled.
+  public: std::chrono::steady_clock::duration maxCommandAge
+    {std::chrono::steady_clock::duration::max()};
+
+  /// \brief Sim time at which the last command was stamped.
+  public: std::chrono::steady_clock::duration lastCommandTime{0};
+
+  /// \brief True if a command arrived and has not been stamped yet.
+  public: bool hasNewCommand{false};
+
   /// \brief frame_id from sdf.
   public: std::string sdfFrameId;
 
@@ -394,6 +405,29 @@ void AckermannSteering::Configure(const Entity &_entity,
       this->dataPtr->odomPubPeriod =
         std::chrono::duration_cast<std::chrono::steady_clock::duration>(
           odomPer);
+    }
+  }
+
+  if (_sdf->HasElement("max_command_age"))
+  {
+    const double seconds = _sdf->Get<double>("max_command_age");
+    if (this->dataPtr->steeringOnly)
+    {
+      gzwarn << "AckermannSteering <max_command_age> is ignored when "
+             << "<steering_only> is true." << std::endl;
+    }
+    else if (seconds > 0)
+    {
+      this->dataPtr->maxCommandAge =
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+          std::chrono::duration<double>(seconds));
+      gzdbg << "AckermannSteering commands will time out after " << seconds
+            << " seconds" << std::endl;
+    }
+    else
+    {
+      gzwarn << "AckermannSteering <max_command_age> <= 0, command timeout "
+             << "disabled." << std::endl;
     }
   }
 
@@ -861,8 +895,20 @@ void AckermannSteeringPrivate::UpdateVelocity(
   double angVel;
   {
     std::lock_guard<std::mutex> lock(this->mutex);
+    if (this->hasNewCommand)
+    {
+      this->lastCommandTime = _info.simTime;
+      this->hasNewCommand = false;
+    }
     linVel = this->targetVel.linear().x();
     angVel = this->targetVel.angular().z();
+  }
+
+  if (this->maxCommandAge != std::chrono::steady_clock::duration::max() &&
+      (_info.simTime - this->lastCommandTime) > this->maxCommandAge)
+  {
+    linVel = 0;
+    angVel = 0;
   }
 
   // Limit the target velocity if needed.
@@ -943,6 +989,7 @@ void AckermannSteeringPrivate::OnCmdVel(const msgs::Twist &_msg)
 {
   std::lock_guard<std::mutex> lock(this->mutex);
   this->targetVel = _msg;
+  this->hasNewCommand = true;
 }
 
 //////////////////////////////////////////////////
