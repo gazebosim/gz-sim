@@ -19,6 +19,8 @@
 
 #include <gz/msgs/imu.pb.h>
 
+#include <chrono>
+
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
 #include <gz/math/Pose3.hh>
@@ -33,12 +35,14 @@
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/Sensor.hh"
 
+#include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/Server.hh"
 #include "gz/sim/SystemLoader.hh"
+#include "gz/sim/Util.hh"
 #include "test_config.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/Subscription.hh"
 
 #define TOL 1e-4
 
@@ -111,6 +115,7 @@ void imuCb(const msgs::IMU &_msg)
 // See https://github.com/gazebosim/gz-sim/issues/1175
 TEST_F(ImuTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ModelFalling))
 {
+  using namespace std::chrono_literals;
   double z = 3;
   // TODO(anyone): get step size from sdf
   double stepSize = 0.001;
@@ -130,100 +135,72 @@ TEST_F(ImuTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ModelFalling))
   auto topic =
       "world/imu_sensor/model/imu_model/link/link/sensor/imu_sensor/imu";
 
-  // Create a system that records imu data
-  test::Relay testSystem;
-  math::Vector3d worldGravity;
-  std::vector<math::Pose3d> poses;
-  std::vector<math::Vector3d> accelerations;
-  std::vector<math::Vector3d> angularVelocities;
-  testSystem.OnPostUpdate([&](const UpdateInfo &_info,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Imu,
-                  components::Name,
-                  components::WorldPose,
-                  components::AngularVelocity,
-                  components::LinearAcceleration>(
-            [&](const Entity &_entity,
-                const components::Imu *,
-                const components::Name *_name,
-                const components::WorldPose *_worldPose,
-                const components::AngularVelocity *_angularVel,
-                const components::LinearAcceleration *_linearAcc) -> bool
-            {
-              EXPECT_EQ(_name->Data(), sensorName);
-
-              poses.push_back(_worldPose->Data());
-              accelerations.push_back(_linearAcc->Data());
-              angularVelocities.push_back(_angularVel->Data());
-
-              auto sensorComp = _ecm.Component<components::Sensor>(_entity);
-              EXPECT_NE(nullptr, sensorComp);
-
-              if (_info.iterations == 1)
-                return true;
-
-              // This component is created on the 2nd PreUpdate
-              auto topicComp = _ecm.Component<components::SensorTopic>(_entity);
-              EXPECT_NE(nullptr, topicComp);
-              if (topicComp)
-              {
-                EXPECT_EQ(topic, topicComp->Data());
-              }
-
-              return true;
-            });
-
-        _ecm.Each<components::Gravity>(
-            [&](const Entity &,
-                const components::Gravity *_gravity) -> bool
-            {
-              // gtest is having a hard time with ASSERTs inside nested lambdas
-              EXPECT_NE(nullptr, _gravity);
-              if (nullptr != _gravity)
-                worldGravity = _gravity->Data();
-              return false;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
   // subscribe to imu topic
   transport::Node node;
-  node.Subscribe(topic, &imuCb);
+  Subscription<msgs::IMU> imuSub;
+  imuSub.Subscribe(node, topic);
+  auto waitForMsgs = [&]()
+  {
+    const double updateRate = 30;
+    return imuSub.WaitForMessages(static_cast<size_t>(
+        *server.IterationCount() * stepSize * updateRate + 1), 3s);
+  };
 
   // step world and verify imu's linear acceleration is zero on free fall
   // Run server
   size_t iters200 = 200u;
   server.Run(true, iters200, false);
-  EXPECT_EQ(iters200, accelerations.size());
+  ASSERT_EQ(iters200, *server.IterationCount());
+
+  Entity sensor{kNullEntity};
+  math::Vector3d worldGravity;
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+
+    const auto sensors = ecm->EntitiesByComponents(
+        components::Sensor(), components::Name(sensorName));
+    ASSERT_EQ(1u, sensors.size());
+    sensor = sensors[0];
+    EXPECT_NE(nullptr, ecm->Component<components::Imu>(sensor));
+    EXPECT_NE(nullptr, ecm->Component<components::AngularVelocity>(sensor));
+    EXPECT_EQ(topic, ecm->ComponentData<components::SensorTopic>(sensor));
+
+    const auto gravity =
+        ecm->ComponentData<components::Gravity>(worldEntity(*ecm));
+    ASSERT_TRUE(gravity.has_value());
+    worldGravity = *gravity;
+  }
+
+  auto checkAcceleration = [&](const math::Vector3d &_expected)
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    const auto acceleration =
+        ecm->ComponentData<components::LinearAcceleration>(sensor);
+    ASSERT_TRUE(acceleration.has_value());
+    EXPECT_NEAR(acceleration->X(), _expected.X(), TOL);
+    EXPECT_NEAR(acceleration->Y(), _expected.Y(), TOL);
+    EXPECT_NEAR(acceleration->Z(), _expected.Z(), TOL);
+  };
 
   EXPECT_NEAR(worldGravity.X(), 0, TOL);
   EXPECT_NEAR(worldGravity.Y(), 0, TOL);
   EXPECT_NEAR(worldGravity.Z(), -5, TOL);
 
-  EXPECT_NEAR(accelerations.back().X(), 0, TOL);
-  EXPECT_NEAR(accelerations.back().Y(), 0, TOL);
-  EXPECT_NEAR(accelerations.back().Z(), worldGravity.Z(), TOL);
+  checkAcceleration({0, 0, worldGravity.Z()});
 
   // Check we received messages
-
-  EXPECT_GT(imuMsgs.size(), 0u);
-  mutex.lock();
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->x(), 0, TOL);
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->y(), 0, TOL);
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->z(), 0, TOL);
-  mutex.unlock();
+  ASSERT_TRUE(waitForMsgs());
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().x(), 0, TOL);
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().y(), 0, TOL);
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().z(), 0, TOL);
 
   server.Run(true, 1u, false);
-  EXPECT_NEAR(accelerations.back().X(), 0, TOL);
-  EXPECT_NEAR(accelerations.back().Y(), 0, TOL);
-  EXPECT_NEAR(accelerations.back().Z(), worldGravity.Z(), TOL);
-  mutex.lock();
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->x(), 0, TOL);
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->y(), 0, TOL);
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->z(), 0, TOL);
-  mutex.unlock();
+  checkAcceleration({0, 0, worldGravity.Z()});
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().x(), 0, TOL);
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().y(), 0, TOL);
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().z(), 0, TOL);
 
   // Predict time of contact with ground plane.
   double tHit = sqrt((z-0.5) / (-worldGravity.Z()));
@@ -235,27 +212,28 @@ TEST_F(ImuTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ModelFalling))
   server.Run(true, steps, false);
 
   // Get the gravity vector for the final position of the box
-  math::Vector3d gravity =
-    poses.back().Rot().Inverse().RotateVector(worldGravity);
+  math::Vector3d gravity;
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    const auto pose = ecm->ComponentData<components::WorldPose>(sensor);
+    ASSERT_TRUE(pose.has_value());
+    gravity = pose->Rot().Inverse().RotateVector(worldGravity);
+  }
 
-  EXPECT_NEAR(accelerations.back().X(), 0, TOL);
-  EXPECT_NEAR(accelerations.back().Y(), 0, TOL);
-  EXPECT_NEAR(accelerations.back().Z(), 0, TOL);
+  checkAcceleration(math::Vector3d::Zero);
   // Compare sensed gravity values against the gravity sensed for that position
-  mutex.lock();
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->x(),
+  ASSERT_TRUE(waitForMsgs());
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().x(),
       -gravity.X(), TOL);
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->y(),
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().y(),
       -gravity.Y(), TOL);
-  EXPECT_NEAR(imuMsgs.back().mutable_linear_acceleration()->z(),
+  EXPECT_NEAR(imuSub.Last().linear_acceleration().z(),
       -gravity.Z(), TOL);
-  mutex.unlock();
 
   // Verify reported name
   std::string scopedName = "imu_model::link::imu_sensor";
-  mutex.lock();
-  EXPECT_EQ(imuMsgs.back().entity_name(), scopedName);
-  mutex.unlock();
+  EXPECT_EQ(imuSub.Last().entity_name(), scopedName);
 }
 
 /////////////////////////////////////////////////
