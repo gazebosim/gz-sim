@@ -56,7 +56,6 @@
 #include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 using namespace gz;
@@ -107,27 +106,14 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  // TODO(louise) It would be much more convenient if the Server just returned
-  // the ECM for us. This would save all the trouble which is causing us to
-  // create `Relay` systems in the first place. Consider keeping the ECM in a
-  // shared pointer owned by the SimulationRunner.
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const UpdateInfo &,
-                             EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  EXPECT_NE(nullptr, ecm);
 
-  auto entityCount = ecm->EntityCount();
+  std::size_t entityCount{0};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    entityCount = ecm->EntityCount();
+  }
 
   // SDF strings
   auto modelStr = std::string("<?xml version=\"1.0\" ?>") +
@@ -187,9 +173,13 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
   auto requestDataFuture = asyncRequest(node, service, req);
 
   // Check entity has not been created yet
-  EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("spawned_model"),
-      components::Namespace("spawned_model/ns")));
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("spawned_model"),
+        components::Namespace("spawned_model/ns")));
+  }
 
   // Run an iteration and check it was created
   server.Run(true, 1, false);
@@ -200,18 +190,22 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  auto model = ecm->EntityByComponents(components::Model(),
-      components::Name("spawned_model"),
-      components::Namespace("spawned_model/ns"));
-  EXPECT_NE(kNullEntity, model);
+    auto model = ecm->EntityByComponents(components::Model(),
+        components::Name("spawned_model"),
+        components::Namespace("spawned_model/ns"));
+    EXPECT_NE(kNullEntity, model);
 
-  auto poseComp = ecm->Component<components::Pose>(model);
-  EXPECT_NE(nullptr, poseComp);
+    auto poseComp = ecm->Component<components::Pose>(model);
+    EXPECT_NE(nullptr, poseComp);
 
-  EXPECT_EQ(math::Pose3d(0, 0, 10, 0, 0, 0), poseComp->Data());
+    EXPECT_EQ(math::Pose3d(0, 0, 10, 0, 0, 0), poseComp->Data());
+  }
 
   // Request to spawn same model and check if fails due to repeated name
   req.Clear();
@@ -228,7 +222,11 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_FALSE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount, ecm->EntityCount());
+  }
 
   // Enable renaming and check it is spawned with new name
   req.Clear();
@@ -246,13 +244,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  model = ecm->EntityByComponents(components::Model(),
-      components::Name("spawned_model_0"),
-      components::Namespace("spawned_model_0/ns"));
-  EXPECT_NE(kNullEntity, model);
+    auto model = ecm->EntityByComponents(components::Model(),
+        components::Name("spawned_model_0"),
+        components::Namespace("spawned_model_0/ns"));
+    EXPECT_NE(kNullEntity, model);
+  }
 
   // Spawn with a different name
   req.Clear();
@@ -270,12 +272,16 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  model = ecm->EntityByComponents(components::Model(),
-      components::Name("banana"), components::Namespace("banana/ns"));
-  EXPECT_NE(kNullEntity, model);
+    auto model = ecm->EntityByComponents(components::Model(),
+        components::Name("banana"), components::Namespace("banana/ns"));
+    EXPECT_NE(kNullEntity, model);
+  }
 
   // Spawn a model from SDF that doesn't set the namespace
   req.Clear();
@@ -293,13 +299,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  model = ecm->EntityByComponents(components::Model(),
-      components::Name("orange"));
-  EXPECT_NE(kNullEntity, model);
-  EXPECT_EQ(nullptr, ecm->Component<components::Namespace>(model));
+    auto model = ecm->EntityByComponents(components::Model(),
+        components::Name("orange"));
+    EXPECT_NE(kNullEntity, model);
+    EXPECT_EQ(nullptr, ecm->Component<components::Namespace>(model));
+  }
 
   // Spawn a light
   req.Clear();
@@ -316,13 +326,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 2, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 2, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  auto light = ecm->EntityByComponents(components::Name("spawned_light"));
-  EXPECT_NE(kNullEntity, light);
+    auto light = ecm->EntityByComponents(components::Name("spawned_light"));
+    EXPECT_NE(kNullEntity, light);
 
-  EXPECT_NE(nullptr, ecm->Component<components::Light>(light));
+    EXPECT_NE(nullptr, ecm->Component<components::Light>(light));
+  }
 
   // Request entity spawn
   req.Clear();
@@ -339,13 +353,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 2, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 2, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  light = ecm->EntityByComponents(components::Name("light_test"));
-  EXPECT_NE(kNullEntity, light);
+    auto light = ecm->EntityByComponents(components::Name("light_test"));
+    EXPECT_NE(kNullEntity, light);
 
-  EXPECT_NE(nullptr, ecm->Component<components::Light>(light));
+    EXPECT_NE(nullptr, ecm->Component<components::Light>(light));
+  }
 
   // Queue commands and check they're all executed in the same iteration
   req.Clear();
@@ -361,11 +379,15 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
   auto requestDataFuture2 = asyncRequest(node, service, req);
 
   // Check neither exists yet
-  EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("acerola"), components::Namespace("acerola/ns")));
-  EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("coconut"), components::Namespace("coconut/ns")));
-  EXPECT_EQ(entityCount, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("acerola"), components::Namespace("acerola/ns")));
+    EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("coconut"), components::Namespace("coconut/ns")));
+    EXPECT_EQ(entityCount, ecm->EntityCount());
+  }
 
   // Run an iteration and check both models were created
   server.Run(true, 1, false);
@@ -382,13 +404,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 8, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 8, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("acerola"), components::Namespace("acerola/ns")));
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("coconut"), components::Namespace("coconut/ns")));
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("acerola"), components::Namespace("acerola/ns")));
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("coconut"), components::Namespace("coconut/ns")));
+  }
 
   // Try to spawn 2 entities at once
   req.Clear();
@@ -405,16 +431,20 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 2, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 2, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  EXPECT_EQ(kNullEntity, ecm->EntityByComponents(
-      components::Name("ignored_light")));
+    EXPECT_EQ(kNullEntity, ecm->EntityByComponents(
+        components::Name("ignored_light")));
 
-  light = ecm->EntityByComponents(components::Name("accepted_light"));
-  EXPECT_NE(kNullEntity, light);
+    auto light = ecm->EntityByComponents(components::Name("accepted_light"));
+    EXPECT_NE(kNullEntity, light);
 
-  EXPECT_NE(nullptr, ecm->Component<components::Light>(light));
+    EXPECT_NE(nullptr, ecm->Component<components::Light>(light));
+  }
 
   // Try to spawn a malformed SDF
   req.Clear();
@@ -431,7 +461,11 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_FALSE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount, ecm->EntityCount());
+  }
 
   // Spawn from file
   auto testModel = common::joinPaths(PROJECT_SOURCE_PATH, "test", "media",
@@ -449,11 +483,15 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.result);
     EXPECT_TRUE(requestData.response.data());
   }
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("test_model")));
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("test_model")));
+  }
 
   // Spawn a model from SDF that defines a namespace with a namespace override.
   req.Clear();
@@ -472,13 +510,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  model = ecm->EntityByComponents(components::Model(),
-      components::Name("spawned_model_with_ns"),
-      components::Namespace("test_ns"));
-  EXPECT_NE(kNullEntity, model);
+    auto model = ecm->EntityByComponents(components::Model(),
+        components::Name("spawned_model_with_ns"),
+        components::Namespace("test_ns"));
+    EXPECT_NE(kNullEntity, model);
+  }
 
   // Spawn a model from SDF that defines a namespace with an empty
   // namespace override.
@@ -498,13 +540,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  model = ecm->EntityByComponents(components::Model(),
-      components::Name("spawned_model_with_empty_ns"),
-      components::Namespace("spawned_model_with_empty_ns/ns"));
-  EXPECT_NE(kNullEntity, model);
+    auto model = ecm->EntityByComponents(components::Model(),
+        components::Name("spawned_model_with_empty_ns"),
+        components::Namespace("spawned_model_with_empty_ns/ns"));
+    EXPECT_NE(kNullEntity, model);
+  }
 
   // Spawn a model from SDF that doesn't define a namespace with a
   // namespace override.
@@ -524,13 +570,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
-  entityCount = ecm->EntityCount();
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+    entityCount = ecm->EntityCount();
 
-  model = ecm->EntityByComponents(components::Model(),
-      components::Name("grape"),
-      components::Namespace("test_ns"));
-  EXPECT_NE(kNullEntity, model);
+    auto model = ecm->EntityByComponents(components::Model(),
+        components::Name("grape"),
+        components::Namespace("test_ns"));
+    EXPECT_NE(kNullEntity, model);
+  }
 
   // Spawn a model through EntityFactoryWithNs to verify the
   // compatibility service still works during the deprecation cycle.
@@ -550,12 +600,16 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Create))
     EXPECT_TRUE(requestData.response.data());
   }
 
-  EXPECT_EQ(entityCount + 4, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(entityCount + 4, ecm->EntityCount());
 
-  model = ecm->EntityByComponents(components::Model(),
-      components::Name("spawned_model_with_ns_deprecated"),
-      components::Namespace("test_ns_deprecated"));
-  EXPECT_NE(kNullEntity, model);
+    auto model = ecm->EntityByComponents(components::Model(),
+        components::Name("spawned_model_with_ns_deprecated"),
+        components::Namespace("test_ns_deprecated"));
+    EXPECT_NE(kNullEntity, model);
+  }
 }
 
 /////////////////////////////////////////////////
@@ -571,30 +625,16 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  // TODO(louise) It would be much more convenient if the Server just returned
-  // the ECM for us. This would save all the trouble which is causing us to
-  // create `Relay` systems in the first place. Consider keeping the ECM in a
-  // shared pointer owned by the SimulationRunner.
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const UpdateInfo &,
-                             EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  EXPECT_NE(nullptr, ecm);
 
   // Check entities
   // 1 x world + 1 x (default) level + 1 x wind + 5 x model + 5 x link + 5 x
   // collision + 5 x visual + 1 x light (light + visual)
-  EXPECT_EQ(25u, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(25u, ecm->EntityCount());
+  }
 
   // Entity remove by name
   msgs::Entity req;
@@ -612,20 +652,30 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
   EXPECT_TRUE(res.data());
 
   // Check entity has not been removed yet
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("box")));
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("box")));
+  }
 
   // Run an iteration and check it was removed
   server.Run(true, 1, false);
-  EXPECT_EQ(21u, ecm->EntityCount());
 
-  EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("box")));
+  Entity sphereId{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(21u, ecm->EntityCount());
 
-  // Entity remove by ID
-  auto sphereId = ecm->EntityByComponents(components::Model(),
-      components::Name("sphere"));
-  EXPECT_NE(kNullEntity, sphereId);
+    EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("box")));
+
+    // Entity remove by ID
+    sphereId = ecm->EntityByComponents(components::Model(),
+        components::Name("sphere"));
+    EXPECT_NE(kNullEntity, sphereId);
+  }
 
   req.Clear();
   req.set_id(sphereId);
@@ -635,19 +685,27 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
   EXPECT_TRUE(res.data());
 
   // Check entity has not been removed yet
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("sphere")));
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("sphere")));
+  }
 
   // Run an iteration and check it was removed
   server.Run(true, 1, false);
-  EXPECT_EQ(17u, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(17u, ecm->EntityCount());
 
-  EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("sphere")));
+    EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("sphere")));
 
-  // Can't remove a link
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Link(),
-      components::Name("cylinder_link")));
+    // Can't remove a link
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Link(),
+        components::Name("cylinder_link")));
+  }
 
   req.Clear();
   req.set_name("cylinder_link");
@@ -659,15 +717,21 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
 
   // Run an iteration and check it was not removed
   server.Run(true, 1, false);
-  EXPECT_EQ(17u, ecm->EntityCount());
 
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Link(),
-      components::Name("cylinder_link")));
+  Entity cylinderId{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(17u, ecm->EntityCount());
 
-  // All fields present - ID is used
-  auto cylinderId = ecm->EntityByComponents(components::Model(),
-      components::Name("cylinder"));
-  EXPECT_NE(kNullEntity, cylinderId);
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Link(),
+        components::Name("cylinder_link")));
+
+    // All fields present - ID is used
+    cylinderId = ecm->EntityByComponents(components::Model(),
+        components::Name("cylinder"));
+    EXPECT_NE(kNullEntity, cylinderId);
+  }
 
   req.Clear();
   req.set_id(cylinderId);
@@ -680,15 +744,19 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
 
   // Run an iteration and check cylinder was removed and light wasn't
   server.Run(true, 1, false);
-  EXPECT_EQ(13u, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(13u, ecm->EntityCount());
 
-  EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
-      components::Name("cylinder")));
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Name("sun")));
+    EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Model(),
+        components::Name("cylinder")));
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Name("sun")));
 
-  // Only name - fails to remove
-  auto lightId = ecm->EntityByComponents(components::Name("sun"));
-  EXPECT_NE(kNullEntity, lightId);
+    // Only name - fails to remove
+    auto lightId = ecm->EntityByComponents(components::Name("sun"));
+    EXPECT_NE(kNullEntity, lightId);
+  }
 
   req.Clear();
   req.set_name("sun");
@@ -699,9 +767,13 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
 
   // Run an iteration and check nothing was removed
   server.Run(true, 1, false);
-  EXPECT_EQ(13u, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(13u, ecm->EntityCount());
 
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Name("sun")));
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Name("sun")));
+  }
 
   // Inexistent entity - fails to remove
   req.Clear();
@@ -713,7 +785,11 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
 
   // Run an iteration and check nothing was removed
   server.Run(true, 1, false);
-  EXPECT_EQ(13u, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(13u, ecm->EntityCount());
+  }
 
   // Unsupported type - fails to remove
   req.Clear();
@@ -726,9 +802,13 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
 
   // Run an iteration and check nothing was removed
   server.Run(true, 1, false);
-  EXPECT_EQ(13u, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(13u, ecm->EntityCount());
 
-  EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Name("sun")));
+    EXPECT_NE(kNullEntity, ecm->EntityByComponents(components::Name("sun")));
+  }
 
   // Remove light
   req.Clear();
@@ -741,9 +821,13 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Remove))
 
   // Run an iteration and check it was removed
   server.Run(true, 1, false);
-  EXPECT_EQ(11u, ecm->EntityCount());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(11u, ecm->EntityCount());
 
-  EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Name("sun")));
+    EXPECT_EQ(kNullEntity, ecm->EntityByComponents(components::Name("sun")));
+  }
 }
 
 /////////////////////////////////////////////////
@@ -759,21 +843,7 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const UpdateInfo &,
-                             EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  EXPECT_NE(nullptr, ecm);
 
   // Entity move by name
   msgs::Pose req;
@@ -791,20 +861,29 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose))
   EXPECT_TRUE(res.data());
 
   // Box entity
-  auto boxEntity = ecm->EntityByComponents(components::Name("box"));
-  EXPECT_NE(kNullEntity, boxEntity);
+  Entity boxEntity{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    boxEntity = ecm->EntityByComponents(components::Name("box"));
+    EXPECT_NE(kNullEntity, boxEntity);
 
-  // Check entity has not been moved yet
-  auto poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_EQ(math::Pose3d(1, 2, 3, 0, 0, 1), poseComp->Data());
+    // Check entity has not been moved yet
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_EQ(math::Pose3d(1, 2, 3, 0, 0, 1), poseComp->Data());
+  }
 
   // Run an iteration and check it was moved
   server.Run(true, 1, false);
 
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(123.0, poseComp->Data().Pos().Y(), 0.2);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(123.0, poseComp->Data().Pos().Y(), 0.2);
+  }
 
   // Entity move by ID
   req.Clear();
@@ -816,20 +895,29 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose))
   EXPECT_TRUE(res.data());
 
   // Check entity has not been moved yet
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(123.0, poseComp->Data().Pos().Y(), 0.2);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(123.0, poseComp->Data().Pos().Y(), 0.2);
+  }
 
   // Run an iteration and check it was moved
   server.Run(true, 1, false);
 
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(321.0, poseComp->Data().Pos().Y(), 0.2);
+  Entity linkEntity{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(321.0, poseComp->Data().Pos().Y(), 0.2);
 
-  // Link entity
-  auto linkEntity = ecm->EntityByComponents(components::Name("box_link"));
-  EXPECT_NE(kNullEntity, linkEntity);
+    // Link entity
+    linkEntity = ecm->EntityByComponents(components::Name("box_link"));
+    EXPECT_NE(kNullEntity, linkEntity);
+  }
 
   // Can't move a link
   req.Clear();
@@ -843,13 +931,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose))
   // Run an iteration and check it was not moved
   server.Run(true, 1, false);
 
-  poseComp = ecm->Component<components::Pose>(linkEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_EQ(math::Pose3d(0.1, 0.1, 0.1, 0, 0, 0), poseComp->Data());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto poseComp = ecm->Component<components::Pose>(linkEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_EQ(math::Pose3d(0.1, 0.1, 0.1, 0, 0, 0), poseComp->Data());
 
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(321.0, poseComp->Data().Pos().Y(), 0.2);
+    poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(321.0, poseComp->Data().Pos().Y(), 0.2);
+  }
 
   // All fields present - ID is used
   req.Clear();
@@ -864,16 +956,21 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose))
   // Run an iteration and check box was moved and sphere wasn't
   server.Run(true, 1, false);
 
-  auto sphereEntity = ecm->EntityByComponents(components::Name("sphere"));
-  EXPECT_NE(kNullEntity, sphereEntity);
+  Entity sphereEntity{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    sphereEntity = ecm->EntityByComponents(components::Name("sphere"));
+    EXPECT_NE(kNullEntity, sphereEntity);
 
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(456.0, poseComp->Data().Pos().Y(), 0.2);
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(456.0, poseComp->Data().Pos().Y(), 0.2);
 
-  poseComp = ecm->Component<components::Pose>(sphereEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(0.0, poseComp->Data().Pos().Y(), 0.2);
+    poseComp = ecm->Component<components::Pose>(sphereEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(0.0, poseComp->Data().Pos().Y(), 0.2);
+  }
 
   // Inexistent entity - fails to move
   req.Clear();
@@ -885,13 +982,17 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose))
 
   server.Run(true, 1, false);
 
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(456.0, poseComp->Data().Pos().Y(), 0.2);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(456.0, poseComp->Data().Pos().Y(), 0.2);
 
-  poseComp = ecm->Component<components::Pose>(sphereEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(0.0, poseComp->Data().Pos().Y(), 0.2);
+    poseComp = ecm->Component<components::Pose>(sphereEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(0.0, poseComp->Data().Pos().Y(), 0.2);
+  }
 
   // Entities move even when paused
   req.Clear();
@@ -902,21 +1003,24 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose))
   EXPECT_TRUE(res.data());
 
   // Check entity has not been moved yet
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(456.0, poseComp->Data().Pos().Y(), 0.2);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(456.0, poseComp->Data().Pos().Y(), 0.2);
+  }
 
   // Run an iteration while in the paused state and check it was moved
-  // Note: server.Run(true, 1, true) does not return so we have to use the async
-  // Run function
-  server.Run(false, 1, true);
+  server.RunOnce(true);
 
-  // Sleep for a small duration to allow Run thread to start
-  GZ_SLEEP_MS(10);
-
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(500.0, poseComp->Data().Pos().Y(), 0.2);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(500.0, poseComp->Data().Pos().Y(), 0.2);
+  }
 }
 
 
@@ -933,21 +1037,7 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(PoseVector))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const UpdateInfo &,
-                             EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  EXPECT_NE(nullptr, ecm);
 
   // Entity move by name
   msgs::Pose_V req;
@@ -971,27 +1061,36 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(PoseVector))
   EXPECT_TRUE(res.data());
 
   // Box entity
-  auto boxEntity = ecm->EntityByComponents(components::Name("box"));
-  EXPECT_NE(kNullEntity, boxEntity);
+  Entity boxEntity{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    boxEntity = ecm->EntityByComponents(components::Name("box"));
+    EXPECT_NE(kNullEntity, boxEntity);
 
-  // Check entity has not been moved yet
-  auto poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_EQ(math::Pose3d(1, 2, 3, 0, 0, 1), poseComp->Data());
+    // Check entity has not been moved yet
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_EQ(math::Pose3d(1, 2, 3, 0, 0, 1), poseComp->Data());
+  }
 
   // Run an iteration and check it was moved
   server.Run(true, 1, false);
 
-  poseComp = ecm->Component<components::Pose>(boxEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(123.0, poseComp->Data().Pos().Y(), 0.2);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto poseComp = ecm->Component<components::Pose>(boxEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(123.0, poseComp->Data().Pos().Y(), 0.2);
 
-  auto sphereEntity = ecm->EntityByComponents(components::Name("sphere"));
-  EXPECT_NE(kNullEntity, sphereEntity);
+    auto sphereEntity = ecm->EntityByComponents(components::Name("sphere"));
+    EXPECT_NE(kNullEntity, sphereEntity);
 
-  poseComp = ecm->Component<components::Pose>(sphereEntity);
-  ASSERT_NE(nullptr, poseComp);
-  EXPECT_NEAR(456, poseComp->Data().Pos().Y(), 0.2);
+    poseComp = ecm->Component<components::Pose>(sphereEntity);
+    ASSERT_NE(nullptr, poseComp);
+    EXPECT_NEAR(456, poseComp->Data().Pos().Y(), 0.2);
+  }
 }
 
 /////////////////////////////////////////////////
@@ -1008,21 +1107,7 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(Light))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const sim::UpdateInfo &,
-                             sim::EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  EXPECT_NE(nullptr, ecm);
 
   msgs::Light req;
   msgs::Boolean res;
@@ -1032,25 +1117,30 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(Light))
   std::string service{"/world/lights_command/light_config"};
 
   // Point light
-  auto pointLightEntity = ecm->EntityByComponents(components::Name("point"));
-  EXPECT_NE(kNullEntity, pointLightEntity);
+  Entity pointLightEntity{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    pointLightEntity = ecm->EntityByComponents(components::Name("point"));
+    EXPECT_NE(kNullEntity, pointLightEntity);
 
-  // Check point light entity has not been edited yet - Initial values
-  auto pointLightComp = ecm->Component<components::Light>(pointLightEntity);
-  ASSERT_NE(nullptr, pointLightComp);
-  EXPECT_EQ(
-    math::Pose3d(0, -1.5, 3, 0, 0, 0), pointLightComp->Data().RawPose());
-  EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
-      pointLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.1f, 0.1f, 0.1f, 1.0f),
-      pointLightComp->Data().Specular());
-  EXPECT_NEAR(4.0, pointLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(0.5, pointLightComp->Data().LinearAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.2, pointLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.01, pointLightComp->Data().QuadraticAttenuationFactor(), 0.1);
-  EXPECT_FALSE(pointLightComp->Data().CastShadows());
-  EXPECT_TRUE(pointLightComp->Data().LightOn());
-  EXPECT_TRUE(pointLightComp->Data().Visualize());
+    // Check point light entity has not been edited yet - Initial values
+    auto pointLightComp = ecm->Component<components::Light>(pointLightEntity);
+    ASSERT_NE(nullptr, pointLightComp);
+    EXPECT_EQ(
+      math::Pose3d(0, -1.5, 3, 0, 0, 0), pointLightComp->Data().RawPose());
+    EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
+        pointLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.1f, 0.1f, 0.1f, 1.0f),
+        pointLightComp->Data().Specular());
+    EXPECT_NEAR(4.0, pointLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(0.5, pointLightComp->Data().LinearAttenuationFactor(), 0.1);
+    EXPECT_NEAR(0.2, pointLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(0.01, pointLightComp->Data().QuadraticAttenuationFactor(), 0.1);
+    EXPECT_FALSE(pointLightComp->Data().CastShadows());
+    EXPECT_TRUE(pointLightComp->Data().LightOn());
+    EXPECT_TRUE(pointLightComp->Data().Visualize());
+  }
 
   req.Clear();
   gz::msgs::Set(req.mutable_diffuse(),
@@ -1075,51 +1165,58 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(Light))
   // Sleep for a small duration to allow Run thread to start
   GZ_SLEEP_MS(10);
 
+  Entity directionalLightEntity{kNullEntity};
   // Check point light entity has been edited using the service
-  pointLightComp = ecm->Component<components::Light>(pointLightEntity);
-  ASSERT_NE(nullptr, pointLightComp);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto pointLightComp = ecm->Component<components::Light>(pointLightEntity);
+    ASSERT_NE(nullptr, pointLightComp);
 
-  EXPECT_EQ(math::Color(0.0f, 1.0f, 1.0f, 0.0f),
-      pointLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 0.2f),
-      pointLightComp->Data().Specular());
-  EXPECT_NEAR(2.6, pointLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(0.7, pointLightComp->Data().LinearAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.6, pointLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.001, pointLightComp->Data().QuadraticAttenuationFactor(), 0.1);
-  EXPECT_TRUE(pointLightComp->Data().CastShadows());
-  EXPECT_TRUE(pointLightComp->Data().LightOn());
-  EXPECT_FALSE(pointLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::POINT, pointLightComp->Data().Type());
+    EXPECT_EQ(math::Color(0.0f, 1.0f, 1.0f, 0.0f),
+        pointLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 0.2f),
+        pointLightComp->Data().Specular());
+    EXPECT_NEAR(2.6, pointLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(0.7, pointLightComp->Data().LinearAttenuationFactor(), 0.1);
+    EXPECT_NEAR(0.6, pointLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      0.001, pointLightComp->Data().QuadraticAttenuationFactor(), 0.1);
+    EXPECT_TRUE(pointLightComp->Data().CastShadows());
+    EXPECT_TRUE(pointLightComp->Data().LightOn());
+    EXPECT_FALSE(pointLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::POINT, pointLightComp->Data().Type());
 
-  // Check directional light entity has not been edited yet - Initial values
-  auto directionalLightEntity = ecm->EntityByComponents(
-      components::Name("directional"));
-  EXPECT_NE(kNullEntity, directionalLightEntity);
+    // Check directional light entity has not been edited yet - Initial values
+    directionalLightEntity = ecm->EntityByComponents(
+        components::Name("directional"));
+    EXPECT_NE(kNullEntity, directionalLightEntity);
 
-  auto directionalLightComp =
-    ecm->Component<components::Light>(directionalLightEntity);
-  ASSERT_NE(nullptr, directionalLightComp);
+    auto directionalLightComp =
+      ecm->Component<components::Light>(directionalLightEntity);
+    ASSERT_NE(nullptr, directionalLightComp);
 
-  EXPECT_EQ(
-    math::Pose3d(0, 0, 10, 0, 0, 0), directionalLightComp->Data().RawPose());
-  EXPECT_EQ(math::Color(0.8f, 0.8f, 0.8f, 1.0f),
-    directionalLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 1.0f),
-    directionalLightComp->Data().Specular());
-  EXPECT_NEAR(100, directionalLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(
-    0.01, directionalLightComp->Data().LinearAttenuationFactor(), 0.01);
-  EXPECT_NEAR(
-    0.9, directionalLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(
-    0.001, directionalLightComp->Data().QuadraticAttenuationFactor(), 0.001);
-  EXPECT_EQ(
-    math::Vector3d(0.5, 0.2, -0.9), directionalLightComp->Data().Direction());
-  EXPECT_TRUE(directionalLightComp->Data().CastShadows());
-  EXPECT_TRUE(directionalLightComp->Data().LightOn());
-  EXPECT_TRUE(directionalLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::POINT, pointLightComp->Data().Type());
+    EXPECT_EQ(
+      math::Pose3d(0, 0, 10, 0, 0, 0), directionalLightComp->Data().RawPose());
+    EXPECT_EQ(math::Color(0.8f, 0.8f, 0.8f, 1.0f),
+      directionalLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 1.0f),
+      directionalLightComp->Data().Specular());
+    EXPECT_NEAR(100, directionalLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(
+      0.01, directionalLightComp->Data().LinearAttenuationFactor(), 0.01);
+    EXPECT_NEAR(
+      0.9, directionalLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      0.001, directionalLightComp->Data().QuadraticAttenuationFactor(), 0.001);
+    EXPECT_EQ(
+      math::Vector3d(0.5, 0.2, -0.9), directionalLightComp->Data().Direction());
+    EXPECT_TRUE(directionalLightComp->Data().CastShadows());
+    EXPECT_TRUE(directionalLightComp->Data().LightOn());
+    EXPECT_TRUE(directionalLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::DIRECTIONAL,
+      directionalLightComp->Data().Type());
+  }
 
   req.Clear();
   gz::msgs::Set(req.mutable_diffuse(),
@@ -1145,56 +1242,63 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(Light))
   // Sleep for a small duration to allow Run thread to start
   GZ_SLEEP_MS(10);
 
+  Entity spotLightEntity{kNullEntity};
   // Check directional light entity has been edited using the service
-  directionalLightComp =
-    ecm->Component<components::Light>(directionalLightEntity);
-  ASSERT_NE(nullptr, directionalLightComp);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto directionalLightComp =
+      ecm->Component<components::Light>(directionalLightEntity);
+    ASSERT_NE(nullptr, directionalLightComp);
 
-  EXPECT_EQ(math::Color(0.0f, 1.0f, 1.0f, 0.0f),
-    directionalLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 0.3f),
-    directionalLightComp->Data().Specular());
-  EXPECT_NEAR(2.6, directionalLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(
-    0.7, directionalLightComp->Data().LinearAttenuationFactor(), 0.1);
-  EXPECT_NEAR(
-    0.6, directionalLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(
-    1, directionalLightComp->Data().QuadraticAttenuationFactor(), 0.1);
-  EXPECT_EQ(math::Vector3d(1, 2, 3), directionalLightComp->Data().Direction());
-  EXPECT_FALSE(directionalLightComp->Data().CastShadows());
-  EXPECT_TRUE(directionalLightComp->Data().LightOn());
-  EXPECT_FALSE(directionalLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::DIRECTIONAL,
-    directionalLightComp->Data().Type());
+    EXPECT_EQ(math::Color(0.0f, 1.0f, 1.0f, 0.0f),
+      directionalLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 0.3f),
+      directionalLightComp->Data().Specular());
+    EXPECT_NEAR(2.6, directionalLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(
+      0.7, directionalLightComp->Data().LinearAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      0.6, directionalLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      1, directionalLightComp->Data().QuadraticAttenuationFactor(), 0.1);
+    EXPECT_EQ(
+      math::Vector3d(1, 2, 3), directionalLightComp->Data().Direction());
+    EXPECT_FALSE(directionalLightComp->Data().CastShadows());
+    EXPECT_TRUE(directionalLightComp->Data().LightOn());
+    EXPECT_FALSE(directionalLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::DIRECTIONAL,
+      directionalLightComp->Data().Type());
 
-  // spot light
-  auto spotLightEntity = ecm->EntityByComponents(
-      components::Name("spot"));
-  EXPECT_NE(kNullEntity, spotLightEntity);
+    // spot light
+    spotLightEntity = ecm->EntityByComponents(
+        components::Name("spot"));
+    EXPECT_NE(kNullEntity, spotLightEntity);
 
-  // Check spot light entity has not been edited yet - Initial values
-  auto spotLightComp =
-    ecm->Component<components::Light>(spotLightEntity);
-  ASSERT_NE(nullptr, spotLightComp);
+    // Check spot light entity has not been edited yet - Initial values
+    auto spotLightComp =
+      ecm->Component<components::Light>(spotLightEntity);
+    ASSERT_NE(nullptr, spotLightComp);
 
-  EXPECT_EQ(math::Pose3d(0, 1.5, 3, 0, 0, 0), spotLightComp->Data().RawPose());
-  EXPECT_EQ(math::Color(0.0f, 1.0f, 0.0f, 1.0f),
-    spotLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 1.0f),
-    spotLightComp->Data().Specular());
-  EXPECT_NEAR(5, spotLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(0.4, spotLightComp->Data().LinearAttenuationFactor(), 0.01);
-  EXPECT_NEAR(0.3, spotLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(
-    0.001, spotLightComp->Data().QuadraticAttenuationFactor(), 0.001);
-  EXPECT_EQ(math::Vector3d(0, 0, -1), spotLightComp->Data().Direction());
-  EXPECT_FALSE(spotLightComp->Data().CastShadows());
-  EXPECT_TRUE(spotLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::SPOT, spotLightComp->Data().Type());
-  EXPECT_NEAR(0.1, spotLightComp->Data().SpotInnerAngle().Radian(), 0.1);
-  EXPECT_NEAR(0.5, spotLightComp->Data().SpotOuterAngle().Radian(), 0.1);
-  EXPECT_NEAR(0.8, spotLightComp->Data().SpotFalloff(), 0.1);
+    EXPECT_EQ(
+      math::Pose3d(0, 1.5, 3, 0, 0, 0), spotLightComp->Data().RawPose());
+    EXPECT_EQ(math::Color(0.0f, 1.0f, 0.0f, 1.0f),
+      spotLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 1.0f),
+      spotLightComp->Data().Specular());
+    EXPECT_NEAR(5, spotLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(0.4, spotLightComp->Data().LinearAttenuationFactor(), 0.01);
+    EXPECT_NEAR(0.3, spotLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      0.001, spotLightComp->Data().QuadraticAttenuationFactor(), 0.001);
+    EXPECT_EQ(math::Vector3d(0, 0, -1), spotLightComp->Data().Direction());
+    EXPECT_FALSE(spotLightComp->Data().CastShadows());
+    EXPECT_TRUE(spotLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::SPOT, spotLightComp->Data().Type());
+    EXPECT_NEAR(0.1, spotLightComp->Data().SpotInnerAngle().Radian(), 0.1);
+    EXPECT_NEAR(0.5, spotLightComp->Data().SpotOuterAngle().Radian(), 0.1);
+    EXPECT_NEAR(0.8, spotLightComp->Data().SpotFalloff(), 0.1);
+  }
 
   req.Clear();
   gz::msgs::Set(req.mutable_diffuse(),
@@ -1225,25 +1329,29 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(Light))
   GZ_SLEEP_MS(10);
 
   // Check spot light entity has been edited using the service
-  spotLightComp = ecm->Component<components::Light>(spotLightEntity);
-  ASSERT_NE(nullptr, spotLightComp);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto spotLightComp = ecm->Component<components::Light>(spotLightEntity);
+    ASSERT_NE(nullptr, spotLightComp);
 
-  EXPECT_EQ(math::Color(1.0f, 0.0f, 1.0f, 0.0f),
-    spotLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 0.3f),
-    spotLightComp->Data().Specular());
-  EXPECT_NEAR(2.6, spotLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(0.7, spotLightComp->Data().LinearAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.6, spotLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(1, spotLightComp->Data().QuadraticAttenuationFactor(), 0.1);
-  EXPECT_EQ(math::Vector3d(1, 2, 3), spotLightComp->Data().Direction());
-  EXPECT_TRUE(spotLightComp->Data().CastShadows());
-  EXPECT_FALSE(spotLightComp->Data().LightOn());
-  EXPECT_TRUE(spotLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::SPOT, spotLightComp->Data().Type());
-  EXPECT_NEAR(1.5, spotLightComp->Data().SpotInnerAngle().Radian(), 0.1);
-  EXPECT_NEAR(0.3, spotLightComp->Data().SpotOuterAngle().Radian(), 0.1);
-  EXPECT_NEAR(0.9, spotLightComp->Data().SpotFalloff(), 0.1);
+    EXPECT_EQ(math::Color(1.0f, 0.0f, 1.0f, 0.0f),
+      spotLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 0.3f),
+      spotLightComp->Data().Specular());
+    EXPECT_NEAR(2.6, spotLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(0.7, spotLightComp->Data().LinearAttenuationFactor(), 0.1);
+    EXPECT_NEAR(0.6, spotLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(1, spotLightComp->Data().QuadraticAttenuationFactor(), 0.1);
+    EXPECT_EQ(math::Vector3d(1, 2, 3), spotLightComp->Data().Direction());
+    EXPECT_TRUE(spotLightComp->Data().CastShadows());
+    EXPECT_FALSE(spotLightComp->Data().LightOn());
+    EXPECT_TRUE(spotLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::SPOT, spotLightComp->Data().Type());
+    EXPECT_NEAR(1.5, spotLightComp->Data().SpotInnerAngle().Radian(), 0.1);
+    EXPECT_NEAR(0.3, spotLightComp->Data().SpotOuterAngle().Radian(), 0.1);
+    EXPECT_NEAR(0.9, spotLightComp->Data().SpotFalloff(), 0.1);
+  }
 
   // Test light_config topic
   const std::string lightTopic = "/world/lights_command/light_config";
@@ -1272,8 +1380,14 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(Light))
   // Sleep for a small duration to allow Run thread to start
   GZ_SLEEP_MS(10);
 
-  EXPECT_EQ(math::Color(1.0f, 1.0f, 1.0f, 1.0f),
-    spotLightComp->Data().Diffuse());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto spotLightComp = ecm->Component<components::Light>(spotLightEntity);
+    ASSERT_NE(nullptr, spotLightComp);
+    EXPECT_EQ(math::Color(1.0f, 1.0f, 1.0f, 1.0f),
+      spotLightComp->Data().Diffuse());
+  }
 }
 
 /////////////////////////////////////////////////
@@ -1290,21 +1404,7 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(LightAll))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const sim::UpdateInfo &,
-                             sim::EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  EXPECT_NE(nullptr, ecm);
 
   msgs::Light req;
   msgs::Boolean res;
@@ -1314,25 +1414,30 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(LightAll))
   std::string service{"/world/lights_command/light_config"};
 
   // Point light
-  auto pointLightEntity = ecm->EntityByComponents(components::Name("point"));
-  EXPECT_NE(kNullEntity, pointLightEntity);
+  Entity pointLightEntity{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    pointLightEntity = ecm->EntityByComponents(components::Name("point"));
+    EXPECT_NE(kNullEntity, pointLightEntity);
 
-  // Check point light entity has not been edited yet - Initial values
-  auto pointLightComp = ecm->Component<components::Light>(pointLightEntity);
-  ASSERT_NE(nullptr, pointLightComp);
-  EXPECT_EQ(
-    math::Pose3d(0, -1.5, 3, 0, 0, 0), pointLightComp->Data().RawPose());
-  EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
-      pointLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.1f, 0.1f, 0.1f, 1.0f),
-      pointLightComp->Data().Specular());
-  EXPECT_NEAR(4.0, pointLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(0.5, pointLightComp->Data().LinearAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.2, pointLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.01, pointLightComp->Data().QuadraticAttenuationFactor(), 0.1);
-  EXPECT_FALSE(pointLightComp->Data().CastShadows());
-  EXPECT_TRUE(pointLightComp->Data().LightOn());
-  EXPECT_TRUE(pointLightComp->Data().Visualize());
+    // Check point light entity has not been edited yet - Initial values
+    auto pointLightComp = ecm->Component<components::Light>(pointLightEntity);
+    ASSERT_NE(nullptr, pointLightComp);
+    EXPECT_EQ(
+      math::Pose3d(0, -1.5, 3, 0, 0, 0), pointLightComp->Data().RawPose());
+    EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
+        pointLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.1f, 0.1f, 0.1f, 1.0f),
+        pointLightComp->Data().Specular());
+    EXPECT_NEAR(4.0, pointLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(0.5, pointLightComp->Data().LinearAttenuationFactor(), 0.1);
+    EXPECT_NEAR(0.2, pointLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(0.01, pointLightComp->Data().QuadraticAttenuationFactor(), 0.1);
+    EXPECT_FALSE(pointLightComp->Data().CastShadows());
+    EXPECT_TRUE(pointLightComp->Data().LightOn());
+    EXPECT_TRUE(pointLightComp->Data().Visualize());
+  }
 
   req.Clear();
   gz::msgs::Set(req.mutable_diffuse(),
@@ -1357,51 +1462,58 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(LightAll))
   // Sleep for a small duration to allow Run thread to start
   GZ_SLEEP_MS(10);
 
+  Entity directionalLightEntity{kNullEntity};
   // Check point light entity has been edited using the service
-  pointLightComp = ecm->Component<components::Light>(pointLightEntity);
-  ASSERT_NE(nullptr, pointLightComp);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto pointLightComp = ecm->Component<components::Light>(pointLightEntity);
+    ASSERT_NE(nullptr, pointLightComp);
 
-  EXPECT_EQ(math::Color(0.0f, 1.0f, 1.0f, 0.0f),
-      pointLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 0.2f),
-      pointLightComp->Data().Specular());
-  EXPECT_NEAR(2.6, pointLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(0.7, pointLightComp->Data().LinearAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.6, pointLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.001, pointLightComp->Data().QuadraticAttenuationFactor(), 0.1);
-  EXPECT_TRUE(pointLightComp->Data().CastShadows());
-  EXPECT_TRUE(pointLightComp->Data().LightOn());
-  EXPECT_FALSE(pointLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::POINT, pointLightComp->Data().Type());
+    EXPECT_EQ(math::Color(0.0f, 1.0f, 1.0f, 0.0f),
+        pointLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 0.2f),
+        pointLightComp->Data().Specular());
+    EXPECT_NEAR(2.6, pointLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(0.7, pointLightComp->Data().LinearAttenuationFactor(), 0.1);
+    EXPECT_NEAR(0.6, pointLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      0.001, pointLightComp->Data().QuadraticAttenuationFactor(), 0.1);
+    EXPECT_TRUE(pointLightComp->Data().CastShadows());
+    EXPECT_TRUE(pointLightComp->Data().LightOn());
+    EXPECT_FALSE(pointLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::POINT, pointLightComp->Data().Type());
 
-  // Check directional light entity has not been edited yet - Initial values
-  auto directionalLightEntity = ecm->EntityByComponents(
-      components::Name("directional"));
-  EXPECT_NE(kNullEntity, directionalLightEntity);
+    // Check directional light entity has not been edited yet - Initial values
+    directionalLightEntity = ecm->EntityByComponents(
+        components::Name("directional"));
+    EXPECT_NE(kNullEntity, directionalLightEntity);
 
-  auto directionalLightComp =
-    ecm->Component<components::Light>(directionalLightEntity);
-  ASSERT_NE(nullptr, directionalLightComp);
+    auto directionalLightComp =
+      ecm->Component<components::Light>(directionalLightEntity);
+    ASSERT_NE(nullptr, directionalLightComp);
 
-  EXPECT_EQ(
-    math::Pose3d(0, 0, 10, 0, 0, 0), directionalLightComp->Data().RawPose());
-  EXPECT_EQ(math::Color(0.8f, 0.8f, 0.8f, 1.0f),
-    directionalLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 1.0f),
-    directionalLightComp->Data().Specular());
-  EXPECT_NEAR(100, directionalLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(
-    0.01, directionalLightComp->Data().LinearAttenuationFactor(), 0.01);
-  EXPECT_NEAR(
-    0.9, directionalLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(
-    0.001, directionalLightComp->Data().QuadraticAttenuationFactor(), 0.001);
-  EXPECT_EQ(
-    math::Vector3d(0.5, 0.2, -0.9), directionalLightComp->Data().Direction());
-  EXPECT_TRUE(directionalLightComp->Data().CastShadows());
-  EXPECT_TRUE(directionalLightComp->Data().LightOn());
-  EXPECT_TRUE(directionalLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::POINT, pointLightComp->Data().Type());
+    EXPECT_EQ(
+      math::Pose3d(0, 0, 10, 0, 0, 0), directionalLightComp->Data().RawPose());
+    EXPECT_EQ(math::Color(0.8f, 0.8f, 0.8f, 1.0f),
+      directionalLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 1.0f),
+      directionalLightComp->Data().Specular());
+    EXPECT_NEAR(100, directionalLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(
+      0.01, directionalLightComp->Data().LinearAttenuationFactor(), 0.01);
+    EXPECT_NEAR(
+      0.9, directionalLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      0.001, directionalLightComp->Data().QuadraticAttenuationFactor(), 0.001);
+    EXPECT_EQ(
+      math::Vector3d(0.5, 0.2, -0.9), directionalLightComp->Data().Direction());
+    EXPECT_TRUE(directionalLightComp->Data().CastShadows());
+    EXPECT_TRUE(directionalLightComp->Data().LightOn());
+    EXPECT_TRUE(directionalLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::DIRECTIONAL,
+      directionalLightComp->Data().Type());
+  }
 
   req.Clear();
   gz::msgs::Set(req.mutable_diffuse(),
@@ -1427,56 +1539,63 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(LightAll))
   // Sleep for a small duration to allow Run thread to start
   GZ_SLEEP_MS(10);
 
+  Entity spotLightEntity{kNullEntity};
   // Check directional light entity has been edited using the service
-  directionalLightComp =
-    ecm->Component<components::Light>(directionalLightEntity);
-  ASSERT_NE(nullptr, directionalLightComp);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto directionalLightComp =
+      ecm->Component<components::Light>(directionalLightEntity);
+    ASSERT_NE(nullptr, directionalLightComp);
 
-  EXPECT_EQ(math::Color(0.0f, 1.0f, 1.0f, 0.0f),
-    directionalLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 0.3f),
-    directionalLightComp->Data().Specular());
-  EXPECT_NEAR(2.6, directionalLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(
-    0.7, directionalLightComp->Data().LinearAttenuationFactor(), 0.1);
-  EXPECT_NEAR(
-    0.6, directionalLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(
-    1, directionalLightComp->Data().QuadraticAttenuationFactor(), 0.1);
-  EXPECT_EQ(math::Vector3d(1, 2, 3), directionalLightComp->Data().Direction());
-  EXPECT_FALSE(directionalLightComp->Data().CastShadows());
-  EXPECT_TRUE(directionalLightComp->Data().LightOn());
-  EXPECT_FALSE(directionalLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::DIRECTIONAL,
-    directionalLightComp->Data().Type());
+    EXPECT_EQ(math::Color(0.0f, 1.0f, 1.0f, 0.0f),
+      directionalLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 0.3f),
+      directionalLightComp->Data().Specular());
+    EXPECT_NEAR(2.6, directionalLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(
+      0.7, directionalLightComp->Data().LinearAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      0.6, directionalLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      1, directionalLightComp->Data().QuadraticAttenuationFactor(), 0.1);
+    EXPECT_EQ(
+      math::Vector3d(1, 2, 3), directionalLightComp->Data().Direction());
+    EXPECT_FALSE(directionalLightComp->Data().CastShadows());
+    EXPECT_TRUE(directionalLightComp->Data().LightOn());
+    EXPECT_FALSE(directionalLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::DIRECTIONAL,
+      directionalLightComp->Data().Type());
 
-  // spot light
-  auto spotLightEntity = ecm->EntityByComponents(
-      components::Name("spot"));
-  EXPECT_NE(kNullEntity, spotLightEntity);
+    // spot light
+    spotLightEntity = ecm->EntityByComponents(
+        components::Name("spot"));
+    EXPECT_NE(kNullEntity, spotLightEntity);
 
-  // Check spot light entity has not been edited yet - Initial values
-  auto spotLightComp =
-    ecm->Component<components::Light>(spotLightEntity);
-  ASSERT_NE(nullptr, spotLightComp);
+    // Check spot light entity has not been edited yet - Initial values
+    auto spotLightComp =
+      ecm->Component<components::Light>(spotLightEntity);
+    ASSERT_NE(nullptr, spotLightComp);
 
-  EXPECT_EQ(math::Pose3d(0, 1.5, 3, 0, 0, 0), spotLightComp->Data().RawPose());
-  EXPECT_EQ(math::Color(0.0f, 1.0f, 0.0f, 1.0f),
-    spotLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 1.0f),
-    spotLightComp->Data().Specular());
-  EXPECT_NEAR(5, spotLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(0.4, spotLightComp->Data().LinearAttenuationFactor(), 0.01);
-  EXPECT_NEAR(0.3, spotLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(
-    0.001, spotLightComp->Data().QuadraticAttenuationFactor(), 0.001);
-  EXPECT_EQ(math::Vector3d(0, 0, -1), spotLightComp->Data().Direction());
-  EXPECT_FALSE(spotLightComp->Data().CastShadows());
-  EXPECT_TRUE(spotLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::SPOT, spotLightComp->Data().Type());
-  EXPECT_NEAR(0.1, spotLightComp->Data().SpotInnerAngle().Radian(), 0.1);
-  EXPECT_NEAR(0.5, spotLightComp->Data().SpotOuterAngle().Radian(), 0.1);
-  EXPECT_NEAR(0.8, spotLightComp->Data().SpotFalloff(), 0.1);
+    EXPECT_EQ(
+      math::Pose3d(0, 1.5, 3, 0, 0, 0), spotLightComp->Data().RawPose());
+    EXPECT_EQ(math::Color(0.0f, 1.0f, 0.0f, 1.0f),
+      spotLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.2f, 0.2f, 0.2f, 1.0f),
+      spotLightComp->Data().Specular());
+    EXPECT_NEAR(5, spotLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(0.4, spotLightComp->Data().LinearAttenuationFactor(), 0.01);
+    EXPECT_NEAR(0.3, spotLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(
+      0.001, spotLightComp->Data().QuadraticAttenuationFactor(), 0.001);
+    EXPECT_EQ(math::Vector3d(0, 0, -1), spotLightComp->Data().Direction());
+    EXPECT_FALSE(spotLightComp->Data().CastShadows());
+    EXPECT_TRUE(spotLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::SPOT, spotLightComp->Data().Type());
+    EXPECT_NEAR(0.1, spotLightComp->Data().SpotInnerAngle().Radian(), 0.1);
+    EXPECT_NEAR(0.5, spotLightComp->Data().SpotOuterAngle().Radian(), 0.1);
+    EXPECT_NEAR(0.8, spotLightComp->Data().SpotFalloff(), 0.1);
+  }
 
   req.Clear();
   gz::msgs::Set(req.mutable_diffuse(),
@@ -1507,37 +1626,41 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(LightAll))
   GZ_SLEEP_MS(10);
 
   // Check spot light entity has been edited using the service
-  spotLightComp = ecm->Component<components::Light>(spotLightEntity);
-  ASSERT_NE(nullptr, spotLightComp);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto spotLightComp = ecm->Component<components::Light>(spotLightEntity);
+    ASSERT_NE(nullptr, spotLightComp);
 
-  EXPECT_EQ(math::Color(1.0f, 0.0f, 1.0f, 0.0f),
-    spotLightComp->Data().Diffuse());
-  EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 0.3f),
-    spotLightComp->Data().Specular());
-  EXPECT_NEAR(2.6, spotLightComp->Data().AttenuationRange(), 0.1);
-  EXPECT_NEAR(0.7, spotLightComp->Data().LinearAttenuationFactor(), 0.1);
-  EXPECT_NEAR(0.6, spotLightComp->Data().ConstantAttenuationFactor(), 0.1);
-  EXPECT_NEAR(1, spotLightComp->Data().QuadraticAttenuationFactor(), 0.1);
-  EXPECT_EQ(math::Vector3d(1, 2, 3), spotLightComp->Data().Direction());
-  EXPECT_TRUE(spotLightComp->Data().CastShadows());
-  EXPECT_FALSE(spotLightComp->Data().LightOn());
-  EXPECT_TRUE(spotLightComp->Data().Visualize());
-  EXPECT_EQ(sdf::LightType::SPOT, spotLightComp->Data().Type());
-  EXPECT_NEAR(1.5, spotLightComp->Data().SpotInnerAngle().Radian(), 0.1);
-  EXPECT_NEAR(0.3, spotLightComp->Data().SpotOuterAngle().Radian(), 0.1);
-  EXPECT_NEAR(0.9, spotLightComp->Data().SpotFalloff(), 0.1);
+    EXPECT_EQ(math::Color(1.0f, 0.0f, 1.0f, 0.0f),
+      spotLightComp->Data().Diffuse());
+    EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 0.3f),
+      spotLightComp->Data().Specular());
+    EXPECT_NEAR(2.6, spotLightComp->Data().AttenuationRange(), 0.1);
+    EXPECT_NEAR(0.7, spotLightComp->Data().LinearAttenuationFactor(), 0.1);
+    EXPECT_NEAR(0.6, spotLightComp->Data().ConstantAttenuationFactor(), 0.1);
+    EXPECT_NEAR(1, spotLightComp->Data().QuadraticAttenuationFactor(), 0.1);
+    EXPECT_EQ(math::Vector3d(1, 2, 3), spotLightComp->Data().Direction());
+    EXPECT_TRUE(spotLightComp->Data().CastShadows());
+    EXPECT_FALSE(spotLightComp->Data().LightOn());
+    EXPECT_TRUE(spotLightComp->Data().Visualize());
+    EXPECT_EQ(sdf::LightType::SPOT, spotLightComp->Data().Type());
+    EXPECT_NEAR(1.5, spotLightComp->Data().SpotInnerAngle().Radian(), 0.1);
+    EXPECT_NEAR(0.3, spotLightComp->Data().SpotOuterAngle().Radian(), 0.1);
+    EXPECT_NEAR(0.9, spotLightComp->Data().SpotFalloff(), 0.1);
 
-  // sphere
-  auto sphereLightEntity =
-    ecm->EntityByComponents(components::Name("sphere_light"));
-  ASSERT_NE(kNullEntity, sphereLightEntity);
+    // sphere
+    auto sphereLightEntity =
+      ecm->EntityByComponents(components::Name("sphere_light"));
+    ASSERT_NE(kNullEntity, sphereLightEntity);
 
-  // check sphere light initial values
-  auto sphereLightComp =
-    ecm->Component<components::Light>(sphereLightEntity);
-  ASSERT_NE(nullptr, sphereLightComp);
-  EXPECT_EQ(math::Color(1.0f, 1.0f, 1.0f, 1.0f),
-            sphereLightComp->Data().Diffuse());
+    // check sphere light initial values
+    auto sphereLightComp =
+      ecm->Component<components::Light>(sphereLightEntity);
+    ASSERT_NE(nullptr, sphereLightComp);
+    EXPECT_EQ(math::Color(1.0f, 1.0f, 1.0f, 1.0f),
+              sphereLightComp->Data().Diffuse());
+  }
 
   // Test light_config topic
   const std::string lightTopic = "/world/lights_command/light_config";
@@ -1566,31 +1689,35 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(LightAll))
   // Sleep for a small duration to allow Run thread to start
   GZ_SLEEP_MS(10);
 
-  Entity sphereEntity0 =
-    ecm->EntityByComponents(components::Name("sphere_0"));
-  Entity sphereEntity1 =
-    ecm->EntityByComponents(components::Name("sphere_1"));
-  auto sphereLinkEntity0 =
-    ecm->ChildrenByComponents(sphereEntity0,
-      components::Name("sphere_link_0"))[0];
-  auto sphereLinkEntity1 =
-    ecm->ChildrenByComponents(sphereEntity1,
-      components::Name("sphere_link_1"))[0];
-  auto sphereLightEntity0 =
-    ecm->ChildrenByComponents(sphereLinkEntity0,
-      components::Name("sphere_light"))[0];
-  auto sphereLightEntity1 =
-    ecm->ChildrenByComponents(sphereLinkEntity1,
-      components::Name("sphere_light"))[0];
-  auto updatedLight0 =
-    ecm->Component<components::Light>(sphereLightEntity0);
-  auto updatedLight1 =
-    ecm->Component<components::Light>(sphereLightEntity1);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    Entity sphereEntity0 =
+      ecm->EntityByComponents(components::Name("sphere_0"));
+    Entity sphereEntity1 =
+      ecm->EntityByComponents(components::Name("sphere_1"));
+    auto sphereLinkEntity0 =
+      ecm->ChildrenByComponents(sphereEntity0,
+        components::Name("sphere_link_0"))[0];
+    auto sphereLinkEntity1 =
+      ecm->ChildrenByComponents(sphereEntity1,
+        components::Name("sphere_link_1"))[0];
+    auto sphereLightEntity0 =
+      ecm->ChildrenByComponents(sphereLinkEntity0,
+        components::Name("sphere_light"))[0];
+    auto sphereLightEntity1 =
+      ecm->ChildrenByComponents(sphereLinkEntity1,
+        components::Name("sphere_light"))[0];
+    auto updatedLight0 =
+      ecm->Component<components::Light>(sphereLightEntity0);
+    auto updatedLight1 =
+      ecm->Component<components::Light>(sphereLightEntity1);
 
-  EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
-            updatedLight0->Data().Diffuse());
-  EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
-            updatedLight1->Data().Diffuse());
+    EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
+              updatedLight0->Data().Diffuse());
+    EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
+              updatedLight1->Data().Diffuse());
+  }
 }
 
 /////////////////////////////////////////////////
@@ -1606,35 +1733,25 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(MaterialColor))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const sim::UpdateInfo &,
-                             sim::EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  EXPECT_NE(nullptr, ecm);
 
   transport::Node node;
 
   // box
-  auto sphereVisualEntity =
-    ecm->EntityByComponents(components::Name("sphere_visual"));
-  ASSERT_NE(kNullEntity, sphereVisualEntity);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto sphereVisualEntity =
+      ecm->EntityByComponents(components::Name("sphere_visual"));
+    ASSERT_NE(kNullEntity, sphereVisualEntity);
 
-  // check box visual's initial values
-  auto sphereVisualComp =
-    ecm->Component<components::Material>(sphereVisualEntity);
-  ASSERT_NE(nullptr, sphereVisualComp);
-  EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 1.0f),
-            sphereVisualComp->Data().Diffuse());
+    // check box visual's initial values
+    auto sphereVisualComp =
+      ecm->Component<components::Material>(sphereVisualEntity);
+    ASSERT_NE(nullptr, sphereVisualComp);
+    EXPECT_EQ(math::Color(0.3f, 0.3f, 0.3f, 1.0f),
+              sphereVisualComp->Data().Diffuse());
+  }
 
   // Test material_color topic
   const std::string materialColorTopic =
@@ -1662,30 +1779,36 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(MaterialColor))
   gz::msgs::Set(materialColorMsg.mutable_diffuse(),
     gz::math::Color(1.0f, 1.0f, 1.0f, 1.0f));
 
-  Entity sphereEntity0 =
-    ecm->EntityByComponents(components::Name("sphere_0"));
-  Entity sphereEntity1 =
-    ecm->EntityByComponents(components::Name("sphere_1"));
-  auto sphereLinkEntity0 =
-    ecm->ChildrenByComponents(sphereEntity0,
-      components::Name("sphere_link_0"))[0];
-  auto sphereLinkEntity1 =
-    ecm->ChildrenByComponents(sphereEntity1,
-      components::Name("sphere_link_1"))[0];
-  auto sphereVisualEntity0 =
-    ecm->ChildrenByComponents(sphereLinkEntity0,
-      components::Name("sphere_visual"))[0];
-  auto sphereVisualEntity1 =
-    ecm->ChildrenByComponents(sphereLinkEntity1,
-      components::Name("sphere_visual"))[0];
-  auto updatedVisual0 =
-    ecm->Component<components::Material>(sphereVisualEntity0);
-  auto updatedVisual1 =
-    ecm->Component<components::Material>(sphereVisualEntity1);
-  EXPECT_TRUE((math::Color(0.0f, 0.0f, 0.0f, 1.0f) ==
-              updatedVisual0->Data().Diffuse()) ||
-              (math::Color(0.0f, 0.0f, 0.0f, 1.0f) ==
-              updatedVisual1->Data().Diffuse()));
+  Entity sphereVisualEntity0{kNullEntity};
+  Entity sphereVisualEntity1{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    Entity sphereEntity0 =
+      ecm->EntityByComponents(components::Name("sphere_0"));
+    Entity sphereEntity1 =
+      ecm->EntityByComponents(components::Name("sphere_1"));
+    auto sphereLinkEntity0 =
+      ecm->ChildrenByComponents(sphereEntity0,
+        components::Name("sphere_link_0"))[0];
+    auto sphereLinkEntity1 =
+      ecm->ChildrenByComponents(sphereEntity1,
+        components::Name("sphere_link_1"))[0];
+    sphereVisualEntity0 =
+      ecm->ChildrenByComponents(sphereLinkEntity0,
+        components::Name("sphere_visual"))[0];
+    sphereVisualEntity1 =
+      ecm->ChildrenByComponents(sphereLinkEntity1,
+        components::Name("sphere_visual"))[0];
+    auto updatedVisual0 =
+      ecm->Component<components::Material>(sphereVisualEntity0);
+    auto updatedVisual1 =
+      ecm->Component<components::Material>(sphereVisualEntity1);
+    EXPECT_TRUE((math::Color(0.0f, 0.0f, 0.0f, 1.0f) ==
+                updatedVisual0->Data().Diffuse()) ||
+                (math::Color(0.0f, 0.0f, 0.0f, 1.0f) ==
+                updatedVisual1->Data().Diffuse()));
+  }
 
   // Publish material color
   pub.Publish(materialColorMsg);
@@ -1693,10 +1816,20 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(MaterialColor))
   // Sleep for a small duration to allow Run thread to start
   GZ_SLEEP_MS(100);
 
-  EXPECT_EQ(math::Color(1.0f, 1.0f, 1.0f, 1.0f),
-            updatedVisual0->Data().Diffuse());
-  EXPECT_EQ(math::Color(1.0f, 1.0f, 1.0f, 1.0f),
-            updatedVisual1->Data().Diffuse());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto updatedVisual0 =
+      ecm->Component<components::Material>(sphereVisualEntity0);
+    auto updatedVisual1 =
+      ecm->Component<components::Material>(sphereVisualEntity1);
+    ASSERT_NE(nullptr, updatedVisual0);
+    ASSERT_NE(nullptr, updatedVisual1);
+    EXPECT_EQ(math::Color(1.0f, 1.0f, 1.0f, 1.0f),
+              updatedVisual0->Data().Diffuse());
+    EXPECT_EQ(math::Color(1.0f, 1.0f, 1.0f, 1.0f),
+              updatedVisual1->Data().Diffuse());
+  }
 }
 
 /////////////////////////////////////////////////
@@ -1712,36 +1845,27 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Physics))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const UpdateInfo &,
-                             EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  EXPECT_NE(nullptr, ecm);
 
+  Entity worldEntity{kNullEntity};
   // Check that the physics properties are the ones specified in the sdf
-  auto worldEntity = ecm->EntityByComponents(components::World());
-  EXPECT_NE(kNullEntity, worldEntity);
-  auto physicsComp = ecm->Component<components::Physics>(worldEntity);
-  auto gravityComp = ecm->Component<components::Gravity>(worldEntity);
-  ASSERT_NE(nullptr, physicsComp);
-  ASSERT_NE(nullptr, gravityComp);
-  EXPECT_DOUBLE_EQ(0.001, physicsComp->Data().MaxStepSize());
-  EXPECT_DOUBLE_EQ(0.0, physicsComp->Data().RealTimeFactor());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    worldEntity = ecm->EntityByComponents(components::World());
+    EXPECT_NE(kNullEntity, worldEntity);
+    auto physicsComp = ecm->Component<components::Physics>(worldEntity);
+    auto gravityComp = ecm->Component<components::Gravity>(worldEntity);
+    ASSERT_NE(nullptr, physicsComp);
+    ASSERT_NE(nullptr, gravityComp);
+    EXPECT_DOUBLE_EQ(0.001, physicsComp->Data().MaxStepSize());
+    EXPECT_DOUBLE_EQ(0.0, physicsComp->Data().RealTimeFactor());
 
-  auto gravity = gravityComp->Data();
-  EXPECT_DOUBLE_EQ(0.0, gravity.X());
-  EXPECT_DOUBLE_EQ(0.0, gravity.Y());
-  EXPECT_DOUBLE_EQ(-9.8, gravity.Z());
+    auto gravity = gravityComp->Data();
+    EXPECT_DOUBLE_EQ(0.0, gravity.X());
+    EXPECT_DOUBLE_EQ(0.0, gravity.Y());
+    EXPECT_DOUBLE_EQ(-9.8, gravity.Z());
+  }
 
   // Set physics properties
   msgs::Physics req;
@@ -1771,16 +1895,20 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Physics))
   server.Run(true, 2, false);
 
   // Check updated gravity
-  gravityComp = ecm->Component<components::Gravity>(worldEntity);
-  gravity = gravityComp->Data();
-  EXPECT_DOUBLE_EQ(new_gravity.x(), gravity.X());
-  EXPECT_DOUBLE_EQ(new_gravity.y(), gravity.Y());
-  EXPECT_DOUBLE_EQ(new_gravity.z(), gravity.Z());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto gravityComp = ecm->Component<components::Gravity>(worldEntity);
+    auto gravity = gravityComp->Data();
+    EXPECT_DOUBLE_EQ(new_gravity.x(), gravity.X());
+    EXPECT_DOUBLE_EQ(new_gravity.y(), gravity.Y());
+    EXPECT_DOUBLE_EQ(new_gravity.z(), gravity.Z());
 
-  // Check updated physics properties
-  physicsComp = ecm->Component<components::Physics>(worldEntity);
-  EXPECT_DOUBLE_EQ(0.123, physicsComp->Data().MaxStepSize());
-  EXPECT_DOUBLE_EQ(4.567, physicsComp->Data().RealTimeFactor());
+    // Check updated physics properties
+    auto physicsComp = ecm->Component<components::Physics>(worldEntity);
+    EXPECT_DOUBLE_EQ(0.123, physicsComp->Data().MaxStepSize());
+    EXPECT_DOUBLE_EQ(4.567, physicsComp->Data().RealTimeFactor());
+  }
 
   // Send invalid values (not > 0) and make sure they are not updated
   req.set_max_step_size(0.0);
@@ -1795,9 +1923,13 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Physics))
   server.Run(true, 2, false);
 
   // Check updated physics properties
-  physicsComp = ecm->Component<components::Physics>(worldEntity);
-  EXPECT_DOUBLE_EQ(0.123, physicsComp->Data().MaxStepSize());
-  EXPECT_DOUBLE_EQ(4.567, physicsComp->Data().RealTimeFactor());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto physicsComp = ecm->Component<components::Physics>(worldEntity);
+    EXPECT_DOUBLE_EQ(0.123, physicsComp->Data().MaxStepSize());
+    EXPECT_DOUBLE_EQ(4.567, physicsComp->Data().RealTimeFactor());
+  }
 }
 
 /////////////////////////////////////////////////
@@ -1813,50 +1945,40 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(WheelSlip))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const sim::UpdateInfo &,
-                             sim::EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  ASSERT_NE(nullptr, ecm);
 
   // Check that the physics properties are the ones specified in the sdf
-  auto worldEntity = ecm->EntityByComponents(components::World());
-  ASSERT_NE(kNullEntity, worldEntity);
-  Entity tc0 = ecm->EntityByComponents(
-    components::Name("trisphere_cycle0"));
-  ASSERT_NE(kNullEntity, tc0);
-  Entity tc1 = ecm->EntityByComponents(
-    components::Name("trisphere_cycle1"));
-  ASSERT_NE(kNullEntity, tc1);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto worldEntity = ecm->EntityByComponents(components::World());
+    ASSERT_NE(kNullEntity, worldEntity);
+    Entity tc0 = ecm->EntityByComponents(
+      components::Name("trisphere_cycle0"));
+    ASSERT_NE(kNullEntity, tc0);
+    Entity tc1 = ecm->EntityByComponents(
+      components::Name("trisphere_cycle1"));
+    ASSERT_NE(kNullEntity, tc1);
 
-  Model tcModel0{tc0};
-  Model tcModel1{tc1};
-  Entity wf0 = tcModel0.LinkByName(*ecm, "wheel_front");
-  ASSERT_NE(kNullEntity, wf0);
-  Entity wrl0 = tcModel0.LinkByName(*ecm, "wheel_rear_left");
-  ASSERT_NE(kNullEntity, wrl0);
-  Entity wrf0 = tcModel0.LinkByName(*ecm, "wheel_rear_right");
-  ASSERT_NE(kNullEntity, wrf0);
-  Entity wf1 = tcModel1.LinkByName(*ecm, "wheel_front");
-  ASSERT_NE(kNullEntity, wf1);
-  Entity wrl1 = tcModel1.LinkByName(*ecm, "wheel_rear_left");
-  ASSERT_NE(kNullEntity, wrl1);
-  Entity wrf1 = tcModel1.LinkByName(*ecm, "wheel_rear_right");
-  ASSERT_NE(kNullEntity, wrf1);
+    Model tcModel0{tc0};
+    Model tcModel1{tc1};
+    Entity wf0 = tcModel0.LinkByName(*ecm, "wheel_front");
+    ASSERT_NE(kNullEntity, wf0);
+    Entity wrl0 = tcModel0.LinkByName(*ecm, "wheel_rear_left");
+    ASSERT_NE(kNullEntity, wrl0);
+    Entity wrf0 = tcModel0.LinkByName(*ecm, "wheel_rear_right");
+    ASSERT_NE(kNullEntity, wrf0);
+    Entity wf1 = tcModel1.LinkByName(*ecm, "wheel_front");
+    ASSERT_NE(kNullEntity, wf1);
+    Entity wrl1 = tcModel1.LinkByName(*ecm, "wheel_rear_left");
+    ASSERT_NE(kNullEntity, wrl1);
+    Entity wrf1 = tcModel1.LinkByName(*ecm, "wheel_rear_right");
+    ASSERT_NE(kNullEntity, wrf1);
 
-  Entity links[] = {wf0, wrl0, wrf0, wf1, wrl1, wrf1};
-  for (auto link : links) {
-    EXPECT_EQ(nullptr, ecm->Component<components::WheelSlipCmd>(link));
+    const Entity links[] = {wf0, wrl0, wrf0, wf1, wrl1, wrf1};
+    for (auto link : links) {
+      EXPECT_EQ(nullptr, ecm->Component<components::WheelSlipCmd>(link));
+    }
   }
 
   // modify wheel slip parameters of one link of model 0
@@ -1914,21 +2036,7 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Visual))
   EXPECT_FALSE(server.Running());
   EXPECT_FALSE(*server.Running(0));
 
-  // Create a system just to get the ECM
-  EntityComponentManager *ecm{nullptr};
-  test::Relay testSystem;
-  testSystem.OnPreUpdate([&](const sim::UpdateInfo &,
-                             sim::EntityComponentManager &_ecm)
-      {
-        ecm = &_ecm;
-      });
-
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check we have the ECM
-  EXPECT_EQ(nullptr, ecm);
   server.Run(true, 1, false);
-  ASSERT_NE(nullptr, ecm);
 
   msgs::Visual req;
   msgs::Boolean res;
@@ -1937,15 +2045,20 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Visual))
   unsigned int timeout = 100;
   std::string service{"/world/default/visual_config"};
 
-  auto boxVisualEntity =
-    ecm->EntityByComponents(components::Name("box_visual"));
-  ASSERT_NE(kNullEntity, boxVisualEntity);
+  Entity boxVisualEntity{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    boxVisualEntity =
+      ecm->EntityByComponents(components::Name("box_visual"));
+    ASSERT_NE(kNullEntity, boxVisualEntity);
 
-  // check box visual's initial values
-  auto boxVisualComp = ecm->Component<components::Material>(boxVisualEntity);
-  ASSERT_NE(nullptr, boxVisualComp);
-  EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
-            boxVisualComp->Data().Diffuse());
+    // check box visual's initial values
+    auto boxVisualComp = ecm->Component<components::Material>(boxVisualEntity);
+    ASSERT_NE(nullptr, boxVisualComp);
+    EXPECT_EQ(math::Color(1.0f, 0.0f, 0.0f, 1.0f),
+              boxVisualComp->Data().Diffuse());
+  }
 
   msgs::Set(req.mutable_material()->mutable_diffuse(),
             math::Color(0.0f, 1.0f, 0.0f, 1.0f));
@@ -1955,20 +2068,30 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Visual))
   EXPECT_TRUE(node.Request(service, req, timeout, res, result));
   server.Run(true, 1, false);
   // check that the VisualCmd component was not created
-  auto boxVisCmdComp = ecm->Component<components::VisualCmd>(boxVisualEntity);
-  EXPECT_EQ(nullptr, boxVisCmdComp);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto boxVisCmdComp =
+      ecm->Component<components::VisualCmd>(boxVisualEntity);
+    EXPECT_EQ(nullptr, boxVisCmdComp);
+  }
 
   // add id to msg and resend request
   req.set_id(boxVisualEntity);
   EXPECT_TRUE(node.Request(service, req, timeout, res, result));
   server.Run(true, 1, false);
   // check the VisualCmd was created and check the values
-  boxVisCmdComp = ecm->Component<components::VisualCmd>(boxVisualEntity);
-  ASSERT_NE(nullptr, boxVisualComp);
-  EXPECT_FLOAT_EQ(0.0f, boxVisCmdComp->Data().material().diffuse().r());
-  EXPECT_FLOAT_EQ(1.0f, boxVisCmdComp->Data().material().diffuse().g());
-  EXPECT_FLOAT_EQ(0.0f, boxVisCmdComp->Data().material().diffuse().b());
-  EXPECT_FLOAT_EQ(1.0f, boxVisCmdComp->Data().material().diffuse().a());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto boxVisCmdComp =
+      ecm->Component<components::VisualCmd>(boxVisualEntity);
+    ASSERT_NE(nullptr, boxVisCmdComp);
+    EXPECT_FLOAT_EQ(0.0f, boxVisCmdComp->Data().material().diffuse().r());
+    EXPECT_FLOAT_EQ(1.0f, boxVisCmdComp->Data().material().diffuse().g());
+    EXPECT_FLOAT_EQ(0.0f, boxVisCmdComp->Data().material().diffuse().b());
+    EXPECT_FLOAT_EQ(1.0f, boxVisCmdComp->Data().material().diffuse().a());
+  }
 
   // update component using visual name and parent name
   req.Clear();
@@ -1979,10 +2102,15 @@ TEST_F(UserCommandsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Visual))
   EXPECT_TRUE(node.Request(service, req, timeout, res, result));
   server.Run(true, 1, false);
   // check the values
-  boxVisCmdComp = ecm->Component<components::VisualCmd>(boxVisualEntity);
-  ASSERT_NE(nullptr, boxVisualComp);
-  EXPECT_FLOAT_EQ(0.0f, boxVisCmdComp->Data().material().diffuse().r());
-  EXPECT_FLOAT_EQ(0.0f, boxVisCmdComp->Data().material().diffuse().g());
-  EXPECT_FLOAT_EQ(1.0f, boxVisCmdComp->Data().material().diffuse().b());
-  EXPECT_FLOAT_EQ(1.0f, boxVisCmdComp->Data().material().diffuse().a());
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto boxVisCmdComp =
+      ecm->Component<components::VisualCmd>(boxVisualEntity);
+    ASSERT_NE(nullptr, boxVisCmdComp);
+    EXPECT_FLOAT_EQ(0.0f, boxVisCmdComp->Data().material().diffuse().r());
+    EXPECT_FLOAT_EQ(0.0f, boxVisCmdComp->Data().material().diffuse().g());
+    EXPECT_FLOAT_EQ(1.0f, boxVisCmdComp->Data().material().diffuse().b());
+    EXPECT_FLOAT_EQ(1.0f, boxVisCmdComp->Data().material().diffuse().a());
+  }
 }
