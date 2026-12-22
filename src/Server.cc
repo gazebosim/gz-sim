@@ -39,6 +39,93 @@
 using namespace gz;
 using namespace sim;
 
+
+class Server::EcmGuard::Implementation
+{
+  public: std::unique_lock<std::mutex> lock;
+  public: EntityComponentManager *ecm{nullptr};
+};
+
+
+//////////////////////////////////////////////////
+Server::EcmGuard::EcmGuard()
+  : dataPtr(gz::utils::MakeUniqueImpl<Implementation>())
+{
+}
+
+//////////////////////////////////////////////////
+Server::EcmGuard::~EcmGuard() = default;
+
+//////////////////////////////////////////////////
+Server::EcmGuard::EcmGuard(EcmGuard &&_other) noexcept = default;
+
+//////////////////////////////////////////////////
+Server::EcmGuard &Server::EcmGuard::operator=(
+    EcmGuard &&_other) noexcept = default;
+
+//////////////////////////////////////////////////
+Server::EcmGuard::operator bool() const
+{
+  return this->Valid();
+}
+
+//////////////////////////////////////////////////
+bool Server::EcmGuard::Valid() const
+{
+  return this->dataPtr != nullptr &&
+         this->dataPtr->ecm != nullptr &&
+         this->dataPtr->lock.owns_lock();
+}
+
+//////////////////////////////////////////////////
+EntityComponentManager *Server::EcmGuard::operator->()
+{
+  return this->dataPtr ? this->dataPtr->ecm : nullptr;
+}
+
+//////////////////////////////////////////////////
+const EntityComponentManager *Server::EcmGuard::operator->() const
+{
+  return this->dataPtr ? this->dataPtr->ecm : nullptr;
+}
+
+//////////////////////////////////////////////////
+EntityComponentManager &Server::EcmGuard::operator*()
+{
+  return *this->dataPtr->ecm;
+}
+
+//////////////////////////////////////////////////
+const EntityComponentManager &Server::EcmGuard::operator*() const
+{
+  return *this->dataPtr->ecm;
+}
+
+//////////////////////////////////////////////////
+EntityComponentManager &Server::EcmGuard::Ecm()
+{
+  return *this->dataPtr->ecm;
+}
+
+//////////////////////////////////////////////////
+const EntityComponentManager &Server::EcmGuard::Ecm() const
+{
+  return *this->dataPtr->ecm;
+}
+
+//////////////////////////////////////////////////
+void Server::EcmGuard::Reset()
+{
+  if (this->dataPtr)
+  {
+    if (this->dataPtr->lock.owns_lock())
+    {
+      this->dataPtr->lock.unlock();
+    }
+    this->dataPtr->ecm = nullptr;
+  }
+}
+
 /////////////////////////////////////////////////
 Server::Server(const ServerConfig &_config)
   : dataPtr(new ServerPrivate)
@@ -160,10 +247,6 @@ bool Server::Run(const bool _blocking, const uint64_t _iterations,
     return false;
   }
 
-  // Set the initial pause state of each simulation runner.
-  for (std::unique_ptr<SimulationRunner> &runner : this->dataPtr->simRunners)
-    runner->SetPaused(_paused);
-
   // Check the current state, and return early if preconditions are not met.
   {
     std::lock_guard<std::mutex> lock(this->dataPtr->runMutex);
@@ -173,34 +256,43 @@ bool Server::Run(const bool _blocking, const uint64_t _iterations,
       return false;
     }
 
+    if (this->dataPtr->signalReceived)
+      return false;
+
     // Do not allow running more than once.
     if (this->dataPtr->running)
     {
-      gzwarn << "The server is already runnnng.\n";
+      gzwarn << "The server is already running.\n";
       return false;
+    }
+
+    // Make sure two threads are not created
+    if (!_blocking && this->dataPtr->runThread.get_id() != std::thread::id())
+      return false;
+
+    // Set the initial pause state of each simulation runner.
+    for (std::unique_ptr<SimulationRunner> &runner : this->dataPtr->simRunners)
+      runner->SetPaused(_paused);
+
+    this->dataPtr->running = true;
+
+    if (!_blocking)
+    {
+      try
+      {
+        this->dataPtr->runThread =
+          std::thread(&ServerPrivate::Run, this->dataPtr.get(), _iterations);
+      }
+      catch (...)
+      {
+        this->dataPtr->running = false;
+        throw;
+      }
+      return true;
     }
   }
 
-  if (_blocking)
-    return this->dataPtr->Run(_iterations);
-
-  // Make sure two threads are not created
-  std::unique_lock<std::mutex> lock(this->dataPtr->runMutex);
-  if (this->dataPtr->runThread.get_id() == std::thread::id())
-  {
-    std::condition_variable cond;
-    this->dataPtr->runThread =
-      std::thread(&ServerPrivate::Run, this->dataPtr.get(), _iterations, &cond);
-
-    // Wait for the thread to start. We do this to guarantee that the
-    // running variable gets updated before this function returns. With
-    // a small number of iterations it is possible that the run thread
-    // successfully completes before this function returns.
-    cond.wait(lock, [this]() -> bool {return this->dataPtr->running;});
-    return true;
-  }
-
-  return false;
+  return this->dataPtr->Run(_iterations);
 }
 
 /////////////////////////////////////////////////
@@ -431,6 +523,45 @@ bool Server::Reset(const std::size_t _runnerId)
   }
   this->dataPtr->simRunners[_runnerId]->Reset(true, false, false);
   return true;
+}
+
+//////////////////////////////////////////////////
+Server::EcmGuard Server::EcmScope(const std::size_t _runnerId)
+{
+  EcmGuard guard;
+  std::unique_lock<std::mutex> lock(this->dataPtr->runMutex);
+
+  if (this->dataPtr->running)
+  {
+    gzerr << "Cannot access ECM while the server is running.\n";
+    return guard;
+  }
+  if (_runnerId >= this->dataPtr->simRunners.size())
+  {
+    gzerr << "Runner id " << _runnerId << " out of bounds.\n";
+    return guard;
+  }
+  if (this->dataPtr->exitedWithErrors)
+  {
+    gzerr << "Cannot access ECM because server exited with errors.\n";
+    return guard;
+  }
+
+  guard.dataPtr->lock = std::move(lock);
+  guard.dataPtr->ecm =
+      &this->dataPtr->simRunners[_runnerId]->EntityCompMgr();
+  return guard;
+}
+
+//////////////////////////////////////////////////
+std::optional<UpdateInfo> Server::CurrentInfo(
+    const unsigned int _worldIndex) const
+{
+  if (_worldIndex < this->dataPtr->simRunners.size())
+  {
+    return this->dataPtr->simRunners[_worldIndex]->CurrentInfo();
+  }
+  return std::nullopt;
 }
 
 //////////////////////////////////////////////////
