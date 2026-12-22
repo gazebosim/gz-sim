@@ -629,11 +629,13 @@ void JointPositionController::PreUpdate(
     return;
   }
 
+  // Update the PID controller once per step, not once per joint. Previously
+  // posPid.Update() was invoked inside the per-joint loop, which caused the
+  // integral term to accumulate N times and the derivative term to be zero
+  // for every joint after the first (#4455).
+  const double force = this->dataPtr->posPid.Update(error, _info.dt);
   for (Entity joint : this->dataPtr->jointEntities)
   {
-    // Update force command.
-    double force = this->dataPtr->posPid.Update(error, _info.dt);
-
     auto forceComp =
         _ecm.Component<components::JointForceCmd>(joint);
     if (forceComp == nullptr)
