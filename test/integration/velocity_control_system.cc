@@ -29,16 +29,46 @@
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Pose.hh"
+#include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/Server.hh"
-#include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 using namespace gz;
 using namespace sim;
 using namespace std::chrono_literals;
+
+/// \brief Get the current pose of a model, or of one of its links. The server
+/// must be stopped.
+/// \param[in] _server Simulation server.
+/// \param[in] _modelName Model name.
+/// \param[in] _linkName Link name. Leave empty to get the pose of the model.
+/// \return Pose of the model or link.
+math::Pose3d currentPose(Server &_server, const std::string &_modelName,
+    const std::string &_linkName = "")
+{
+  auto ecm = _server.EcmScope();
+  EXPECT_TRUE(ecm.Valid());
+  if (!ecm.Valid())
+    return math::Pose3d::Zero;
+
+  auto id = ecm->EntityByComponents(
+    components::Model(),
+    components::Name(_modelName));
+  if (!_linkName.empty())
+  {
+    auto links = ecm->ChildrenByComponents(id,
+      components::Link(),
+      components::Name(_linkName));
+    id = links.empty() ? kNullEntity : links.front();
+  }
+  EXPECT_NE(kNullEntity, id);
+
+  auto poseComp = ecm->Component<components::Pose>(id);
+  EXPECT_NE(nullptr, poseComp);
+  return poseComp ? poseComp->Data() : math::Pose3d::Zero;
+}
 
 /// \brief Test VelocityControl system
 class VelocityControlTest
@@ -57,33 +87,13 @@ class VelocityControlTest
     EXPECT_FALSE(server.Running());
     EXPECT_FALSE(*server.Running(0));
 
-    // Create a system that records the vehicle poses
-    test::Relay testSystem;
-
-    std::vector<math::Pose3d> poses;
-    testSystem.OnPostUpdate([&poses](const UpdateInfo &,
-      const EntityComponentManager &_ecm)
-      {
-        auto id = _ecm.EntityByComponents(
-          components::Model(),
-          components::Name("vehicle_blue"));
-        EXPECT_NE(kNullEntity, id);
-
-        auto poseComp = _ecm.Component<components::Pose>(id);
-        ASSERT_NE(nullptr, poseComp);
-
-        poses.push_back(poseComp->Data());
-      });
-    server.AddSystem(testSystem.systemPtr);
-
     // Run server and check that vehicle didn't move
-    server.Run(true, 1000, false);
-
-    EXPECT_EQ(1000u, poses.size());
-
-    for (const auto &pose : poses)
+    server.Run(true, 1, false);
+    const math::Pose3d initialPose = currentPose(server, "vehicle_blue");
+    for (unsigned int i = 1; i < 1000; ++i)
     {
-      EXPECT_EQ(poses[0], pose);
+      server.Run(true, 1, false);
+      EXPECT_EQ(initialPose, currentPose(server, "vehicle_blue")) << i;
     }
 
     // Publish command and check that vehicle moved
@@ -107,22 +117,23 @@ class VelocityControlTest
     // Give some time for message to be received
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-    server.Run(true, 3000, false);
-
-    // Poses for 4s
-    ASSERT_EQ(4000u, poses.size());
+    server.Run(true, 1, false);
+    math::Pose3d prevPose = currentPose(server, "vehicle_blue");
 
     // verify that the vehicle is moving in +x and rotating towards +y
-    for (unsigned int i = 1001; i < poses.size(); ++i)
+    for (unsigned int i = 1001; i < 4000; ++i)
     {
-      EXPECT_GT(poses[i].Pos().X(), poses[i-1].Pos().X()) << i;
-      EXPECT_GT(poses[i].Pos().Y(), poses[i-1].Pos().Y()) << i;
-      EXPECT_NEAR(poses[i].Pos().Z(), poses[i-1].Pos().Z(), 1e-5);
-      EXPECT_NEAR(poses[i].Rot().Euler().X(),
-          poses[i-1].Rot().Euler().X(), 1e-5) << i;
-      EXPECT_NEAR(poses[i].Rot().Euler().Y(),
-          poses[i-1].Rot().Euler().Y(), 1e-5) << i;
-      EXPECT_GT(poses[i].Rot().Euler().Z(), poses[i-1].Rot().Euler().Z()) << i;
+      server.Run(true, 1, false);
+      const math::Pose3d pose = currentPose(server, "vehicle_blue");
+      EXPECT_GT(pose.Pos().X(), prevPose.Pos().X()) << i;
+      EXPECT_GT(pose.Pos().Y(), prevPose.Pos().Y()) << i;
+      EXPECT_NEAR(pose.Pos().Z(), prevPose.Pos().Z(), 1e-5);
+      EXPECT_NEAR(pose.Rot().Euler().X(),
+          prevPose.Rot().Euler().X(), 1e-5) << i;
+      EXPECT_NEAR(pose.Rot().Euler().Y(),
+          prevPose.Rot().Euler().Y(), 1e-5) << i;
+      EXPECT_GT(pose.Rot().Euler().Z(), prevPose.Rot().Euler().Z()) << i;
+      prevPose = pose;
     }
   }
 
@@ -144,52 +155,17 @@ class VelocityControlTest
     EXPECT_FALSE(server.Running());
     EXPECT_FALSE(*server.Running(0));
 
-    // Create a system that records the vehicle link poses
-    test::Relay testSystem;
-
-    std::vector<math::Pose3d> modelPoses;
-    std::vector<math::Pose3d> linkPoses;
-    testSystem.OnPostUpdate([&linkPoses, &modelPoses, &_modelName](
-      const UpdateInfo &,
-      const EntityComponentManager &_ecm)
-      {
-        auto modelId = _ecm.EntityByComponents(
-          components::Model(),
-          components::Name(_modelName));
-        EXPECT_NE(kNullEntity, modelId);
-
-        auto modelPoseComp = _ecm.Component<components::Pose>(modelId);
-        ASSERT_NE(nullptr, modelPoseComp);
-
-        modelPoses.push_back(modelPoseComp->Data());
-
-        auto links = _ecm.ChildrenByComponents(modelId,
-          components::Link(),
-          components::Name("caster"));
-        ASSERT_FALSE(links.empty());
-        auto linkId = links.front();
-        EXPECT_NE(kNullEntity, linkId);
-
-        auto linkPoseComp = _ecm.Component<components::Pose>(linkId);
-        ASSERT_NE(nullptr, linkPoseComp);
-
-        linkPoses.push_back(linkPoseComp->Data());
-
-      });
-    server.AddSystem(testSystem.systemPtr);
-
     // Run server and check that vehicle didn't move
-    server.Run(true, 1000, false);
-
-    EXPECT_EQ(1000u, modelPoses.size());
-
-    for (const auto &pose : modelPoses)
+    server.Run(true, 1, false);
+    const math::Pose3d initialModelPose = currentPose(server, _modelName);
+    const math::Pose3d initialLinkPose =
+        currentPose(server, _modelName, "caster");
+    for (unsigned int i = 1; i < 1000; ++i)
     {
-      EXPECT_EQ(modelPoses[0], pose);
-    }
-    for (const auto &pose : linkPoses)
-    {
-      EXPECT_EQ(linkPoses[0], pose);
+      server.Run(true, 1, false);
+      EXPECT_EQ(initialModelPose, currentPose(server, _modelName)) << i;
+      EXPECT_EQ(initialLinkPose,
+          currentPose(server, _modelName, "caster")) << i;
     }
 
     // Publish command and check that link moved
@@ -209,30 +185,28 @@ class VelocityControlTest
     // Give some time for message to be received
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-    server.Run(true, 3000, false);
+    server.Run(true, 1, false);
+    math::Pose3d prevLinkPose = currentPose(server, _modelName, "caster");
 
-    // Poses for 4s
-    ASSERT_EQ(4000u, modelPoses.size());
-    ASSERT_EQ(4000u, linkPoses.size());
-
-    // verify that the model is stationary
-    for (unsigned int i = 1001; i < modelPoses.size(); ++i)
+    for (unsigned int i = 1001; i < 4000; ++i)
     {
-      EXPECT_EQ(modelPoses[0], modelPoses[i]);
-    }
+      server.Run(true, 1, false);
 
-    // verify that the link is moving in +x and rotating about its origin
-    for (unsigned int i = 1001; i < linkPoses.size(); ++i)
-    {
-      EXPECT_GT(linkPoses[i].Pos().X(), linkPoses[i-1].Pos().X()) << i;
-      EXPECT_NEAR(linkPoses[i].Pos().Y(), linkPoses[i-1].Pos().Y(), 1e-5);
-      EXPECT_NEAR(linkPoses[i].Pos().Z(), linkPoses[i-1].Pos().Z(), 1e-5);
-      EXPECT_NEAR(linkPoses[i].Rot().Euler().X(),
-          linkPoses[i-1].Rot().Euler().X(), 1e-5) << i;
-      EXPECT_NEAR(linkPoses[i].Rot().Euler().Y(),
-          linkPoses[i-1].Rot().Euler().Y(), 1e-5) << i;
-      EXPECT_GT(linkPoses[i].Rot().Euler().Z(),
-          linkPoses[i-1].Rot().Euler().Z()) << i;
+      // verify that the model is stationary
+      EXPECT_EQ(initialModelPose, currentPose(server, _modelName)) << i;
+
+      // verify that the link is moving in +x and rotating about its origin
+      const math::Pose3d linkPose = currentPose(server, _modelName, "caster");
+      EXPECT_GT(linkPose.Pos().X(), prevLinkPose.Pos().X()) << i;
+      EXPECT_NEAR(linkPose.Pos().Y(), prevLinkPose.Pos().Y(), 1e-5);
+      EXPECT_NEAR(linkPose.Pos().Z(), prevLinkPose.Pos().Z(), 1e-5);
+      EXPECT_NEAR(linkPose.Rot().Euler().X(),
+          prevLinkPose.Rot().Euler().X(), 1e-5) << i;
+      EXPECT_NEAR(linkPose.Rot().Euler().Y(),
+          prevLinkPose.Rot().Euler().Y(), 1e-5) << i;
+      EXPECT_GT(linkPose.Rot().Euler().Z(),
+          prevLinkPose.Rot().Euler().Z()) << i;
+      prevLinkPose = linkPose;
     }
   }
 };
