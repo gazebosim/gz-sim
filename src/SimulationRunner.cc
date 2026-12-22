@@ -1143,7 +1143,10 @@ void SimulationRunner::Step(const UpdateInfo &_info)
     this->requestedRunToSimTime = {};
   }
 
-  if (!this->Paused() && this->pendingSimIterations > 0)
+  // The iteration that applies a reset doesn't step simulation, so it doesn't
+  // count towards the requested iterations.
+  if (!this->Paused() && !this->resetInitiated &&
+      this->pendingSimIterations > 0)
   {
     // Decrement the pending sim iterations, if there are any.
     --this->pendingSimIterations;
@@ -1554,8 +1557,12 @@ void SimulationRunner::ProcessWorldControl()
       this->SetStepping(true);
     }
 
-    // Rewind / reset
-    this->requestedRewind = control.rewind;
+    // Rewind / reset. Only set the flag here, it is cleared once the rewind is
+    // applied. Otherwise a later message in the same batch would drop it.
+    if (control.rewind)
+    {
+      this->requestedRewind = true;
+    }
 
     // Seek
     if (control.seek >= this->simTimeEpoch)
