@@ -41,6 +41,7 @@
 #include <gz/plugin/Register.hh>
 #include <gz/rendering/Geometry.hh>
 #include <gz/rendering/Grid.hh>
+#include <gz/rendering/RayQuery.hh>
 #include <gz/rendering/RenderEngine.hh>
 #include <gz/rendering/RenderTypes.hh>
 #include <gz/rendering/RenderingIface.hh>
@@ -137,6 +138,9 @@ namespace gz::sim
 
     /// \brief User camera
     public: rendering::CameraPtr camera{nullptr};
+
+    /// \brief Cached ray query for picking gizmo axes on hover
+    public: rendering::RayQueryPtr rayQuery{nullptr};
 
     /// \brief True if there are new mouse events to process.
     public: bool mouseDirty{false};
@@ -492,6 +496,9 @@ void TransformControlPrivate::HandleTransform()
 
     if (!this->transformControl.Camera())
       this->transformControl.SetCamera(this->camera);
+
+    if (!this->rayQuery)
+      this->rayQuery = this->scene->CreateRayQuery();
   }
 
   // clear pending hover updates when switching transform modes
@@ -931,14 +938,28 @@ void TransformControlPrivate::HandleHover()
     return;
   }
 
-  // query visual at mouse position
+  // query object id at mouse position using the cached ray query
   math::Vector3d axis = math::Vector3d::Zero;
-  rendering::VisualPtr visual = this->scene->VisualAt(
-      this->camera, this->hoverEvent.Pos());
-  if (visual)
+  if (this->rayQuery)
   {
-    // query transform control to find which axis (if any) is under the mouse
-    axis = this->transformControl.AxisById(visual->Id());
+    const double width = static_cast<double>(this->camera->ImageWidth());
+    const double height = static_cast<double>(this->camera->ImageHeight());
+    if (width > 0.0 && height > 0.0)
+    {
+      const double nx = 2.0 * this->hoverEvent.Pos().X() / width - 1.0;
+      const double ny = 1.0 - 2.0 * this->hoverEvent.Pos().Y() / height;
+      this->rayQuery->SetFromCamera(this->camera, math::Vector2d(nx, ny));
+      const rendering::RayQueryResult result = this->rayQuery->ClosestPoint();
+      // Match BaseScene::VisualAt(): check objectId directly instead of
+      // `if (result)` (distance > 0) because Ogre2's selection buffer can
+      // return a NaN depth/distance for semi-transparent gizmo visuals when
+      // there is no opaque geometry behind them.
+      if (result.objectId > 0u)
+      {
+        // query transform control to find which axis (if any) is under the mouse
+        axis = this->transformControl.AxisById(result.objectId);
+      }
+    }
   }
 
   this->transformControl.SetHoveredAxis(axis);
