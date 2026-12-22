@@ -172,7 +172,8 @@ namespace systems
   /// EnvironmentPreload system. The current read from the table at the
   /// link is added to the topic current (or `<default_current>`), so a
   /// data file can carry the mean field and the topic an offset or a
-  /// gust. An axis without a lookup tag counts as zero:
+  /// gust. An axis without a lookup tag, or whose column is not in the
+  /// data (after a warning), counts as zero:
   ///   * `<lookup_current_x>` - CSV column for x current [string]
   ///   * `<lookup_current_y>` - CSV column for y current [string]
   ///   * `<lookup_current_z>` - CSV column for z current [string]
@@ -239,7 +240,6 @@ namespace systems
     public gz::sim::System,
     public gz::sim::ISystemConfigure,
     public gz::sim::ISystemPreUpdate,
-    public gz::sim::ISystemPostUpdate,
     public gz::sim::ISystemReset
   {
     /// \brief Constructor
@@ -259,11 +259,6 @@ namespace systems
     public: void PreUpdate(
         const gz::sim::UpdateInfo &_info,
         gz::sim::EntityComponentManager &_ecm) override;
-
-    /// Documentation inherited
-    public: void PostUpdate(
-        const gz::sim::UpdateInfo &_info,
-        const gz::sim::EntityComponentManager &_ecm) override;
 
     /// Documentation inherited
     public: void Reset(
