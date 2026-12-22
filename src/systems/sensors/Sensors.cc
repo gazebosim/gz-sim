@@ -597,6 +597,15 @@ void SensorsPrivate::Stop()
   lock.unlock();
   this->renderCv.notify_all();
 
+  // PostUpdate may be waiting for the rendering thread to apply its last
+  // update, which the rendering thread won't do now that it is stopping.
+  // Taking renderUtilMutex before notifying makes sure that the wait either
+  // sees running == false or is already waiting and gets the notification.
+  {
+    std::lock_guard<std::mutex> timeLock(this->renderUtilMutex);
+  }
+  this->updateTimeCv.notify_all();
+
   if (this->renderThread.joinable())
   {
     this->renderThread.join();
@@ -1001,10 +1010,16 @@ void Sensors::PostUpdate(const UpdateInfo &_info,
       std::unique_lock<std::mutex> lock(this->dataPtr->renderUtilMutex);
       this->dataPtr->updateTimeCv.wait(lock, [this]()
       {
-        return !this->dataPtr->updateAvailable ||
+        return !this->dataPtr->running ||
+               !this->dataPtr->updateAvailable ||
                (this->dataPtr->updateTimeToApply ==
                this->dataPtr->updateTimeApplied);
       });
+
+      // Stopped while waiting: the rendering thread has left, and the update
+      // won't be applied.
+      if (!this->dataPtr->running)
+        return;
 
       this->dataPtr->renderUtil.UpdateFromECM(_info, _ecm);
       this->dataPtr->updateTime = _info.simTime;
