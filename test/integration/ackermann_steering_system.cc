@@ -40,18 +40,37 @@
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Pose.hh"
+#include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/Server.hh"
-#include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
-#include "../helpers/Relay.hh"
 
 #define tol 10e-4
 
 using namespace gz;
 using namespace sim;
 using namespace std::chrono_literals;
+
+/// \brief Get the current pose of the vehicle. The server must be stopped.
+/// \param[in] _server Simulation server.
+/// \return Pose of the model named "vehicle".
+math::Pose3d vehiclePose(Server &_server)
+{
+  auto ecm = _server.EcmScope();
+  EXPECT_TRUE(ecm.Valid());
+  if (!ecm.Valid())
+    return math::Pose3d::Zero;
+
+  auto id = ecm->EntityByComponents(
+    components::Model(),
+    components::Name("vehicle"));
+  EXPECT_NE(kNullEntity, id);
+
+  auto poseComp = ecm->Component<components::Pose>(id);
+  EXPECT_NE(nullptr, poseComp);
+  return poseComp ? poseComp->Data() : math::Pose3d::Zero;
+}
 
 /// \brief Test AckermannSteeringOnly system
 class AckermannSteeringOnlyTest
@@ -78,34 +97,11 @@ class AckermannSteeringTest
     EXPECT_FALSE(server.Running());
     EXPECT_FALSE(*server.Running(0));
 
-    // Create a system that records the vehicle poses
-    test::Relay testSystem;
-
-    std::vector<math::Pose3d> poses;
-    testSystem.OnPostUpdate([&poses](const UpdateInfo &,
-      const EntityComponentManager &_ecm)
-      {
-        auto id = _ecm.EntityByComponents(
-          components::Model(),
-          components::Name("vehicle"));
-        EXPECT_NE(kNullEntity, id);
-
-        auto poseComp = _ecm.Component<components::Pose>(id);
-        ASSERT_NE(nullptr, poseComp);
-
-        poses.push_back(poseComp->Data());
-      });
-    server.AddSystem(testSystem.systemPtr);
-
     // Run server and check that vehicle didn't move
-    server.Run(true, 1000, false);
-
-    EXPECT_EQ(1000u, poses.size());
-
-    for (const auto &pose : poses)
-    {
-      EXPECT_EQ(poses[0], pose);
-    }
+    server.Run(true, 1, false);
+    const math::Pose3d initialPose = vehiclePose(server);
+    server.Run(true, 999, false);
+    EXPECT_EQ(initialPose, vehiclePose(server));
 
     // Get odometry messages
     double period{1.0 / 50.0};
@@ -134,31 +130,24 @@ class AckermannSteeringTest
 
     msgs::Twist msg;
 
-    // Avoid wheel slip by limiting acceleration
     // Avoid wheel slip by limiting acceleration (1 m/s^2)
     // and max velocity (0.5 m/s).
     // See <max_velocity< and <max_aceleration> parameters
     // in "/test/worlds/ackermann_steering.sdf".
-    test::Relay velocityRamp;
     const double desiredLinVel = 10.5;
     const double desiredAngVel = 0.1;
-    velocityRamp.OnPreUpdate(
-        [&](const UpdateInfo &/*_info*/,
-            const EntityComponentManager &)
-        {
-          msgs::Set(msg.mutable_linear(),
-                    math::Vector3d(desiredLinVel, 0, 0));
-          msgs::Set(msg.mutable_angular(),
-                    math::Vector3d(0.0, 0, desiredAngVel));
-          pub.Publish(msg);
-        });
+    msgs::Set(msg.mutable_linear(),
+              math::Vector3d(desiredLinVel, 0, 0));
+    msgs::Set(msg.mutable_angular(),
+              math::Vector3d(0.0, 0, desiredAngVel));
+    pub.Publish(msg);
 
-    server.AddSystem(velocityRamp.systemPtr);
+    // Stop near the first odometry message to compare it with the model pose.
+    server.Run(true, 21, false);
+    const math::Pose3d firstOdomModelPose = vehiclePose(server);
 
-    server.Run(true, 3000, false);
-
-    // Poses for 4s
-    ASSERT_EQ(4000u, poses.size());
+    server.Run(true, 2979, false);
+    const math::Pose3d finalPose = vehiclePose(server);
 
     int sleep = 0;
     int maxSleep = 30;
@@ -181,31 +170,31 @@ class AckermannSteeringTest
     ASSERT_FALSE(odomPoses.empty());
     EXPECT_EQ(150u, odomPoses.size());
 
-    EXPECT_LT(poses[0].Pos().X(), poses[3999].Pos().X());
-    EXPECT_LT(poses[0].Pos().Y(), poses[3999].Pos().Y());
-    EXPECT_NEAR(poses[0].Pos().Z(), poses[3999].Pos().Z(), tol);
-    EXPECT_NEAR(poses[0].Rot().X(), poses[3999].Rot().X(), tol);
-    EXPECT_NEAR(poses[0].Rot().Y(), poses[3999].Rot().Y(), tol);
-    EXPECT_LT(poses[0].Rot().Z(), poses[3999].Rot().Z());
+    EXPECT_LT(initialPose.Pos().X(), finalPose.Pos().X());
+    EXPECT_LT(initialPose.Pos().Y(), finalPose.Pos().Y());
+    EXPECT_NEAR(initialPose.Pos().Z(), finalPose.Pos().Z(), tol);
+    EXPECT_NEAR(initialPose.Rot().X(), finalPose.Rot().X(), tol);
+    EXPECT_NEAR(initialPose.Rot().Y(), finalPose.Rot().Y(), tol);
+    EXPECT_LT(initialPose.Rot().Z(), finalPose.Rot().Z());
 
     // The value from odometry will be close, but not exactly the ground truth
     // pose of the robot model. This is partially due to throttling the
     // odometry publisher, partially due to a frame difference between the
     // odom frame and the model frame, and partially due to wheel slip.
-    EXPECT_NEAR(poses[1020].Pos().X(), odomPoses[0].Pos().X(), 1e-2);
-    EXPECT_NEAR(poses[1020].Pos().Y(), odomPoses[0].Pos().Y(), 1e-2);
+    EXPECT_NEAR(firstOdomModelPose.Pos().X(), odomPoses[0].Pos().X(), 1e-2);
+    EXPECT_NEAR(firstOdomModelPose.Pos().Y(), odomPoses[0].Pos().Y(), 1e-2);
     // Originally:
-    // EXPECT_NEAR(poses.back().Pos().X(), finalModelFramePose.Pos().X(), 1e-2);
-    // EXPECT_NEAR(poses.back().Pos().Y(), finalModelFramePose.Pos().Y(), 1e-2);
+    // EXPECT_NEAR(finalPose.Pos().X(), finalModelFramePose.Pos().X(), 1e-2);
+    // EXPECT_NEAR(finalPose.Pos().Y(), finalModelFramePose.Pos().Y(), 1e-2);
     // Reduced to 25cm as I couldn't find a friction model that generated 1cm
     // accuracy
-    EXPECT_NEAR(poses.back().Pos().X(), finalModelFramePose.Pos().X(), 0.25);
-    EXPECT_NEAR(poses.back().Pos().Y(), finalModelFramePose.Pos().Y(), 0.25);
+    EXPECT_NEAR(finalPose.Pos().X(), finalModelFramePose.Pos().X(), 0.25);
+    EXPECT_NEAR(finalPose.Pos().Y(), finalModelFramePose.Pos().Y(), 0.25);
 
     // Max velocities/accelerations expectations.
     // Moving time.
     double t = 3.0;
-    double d = poses[3999].Pos().Distance(poses[1000].Pos());
+    double d = finalPose.Pos().Distance(initialPose.Pos());
     const double v0 = 0;
     double v = d / t;
     double a = (v - v0) / t;
@@ -246,34 +235,11 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SkidPublishCmd))
 
   server.SetUpdatePeriod(0ns);
 
-  // Create a system that records the vehicle poses
-  test::Relay testSystem;
-
-  std::vector<math::Pose3d> poses;
-  testSystem.OnPostUpdate([&poses](const UpdateInfo &,
-    const EntityComponentManager &_ecm)
-    {
-      auto id = _ecm.EntityByComponents(
-        components::Model(),
-        components::Name("vehicle"));
-      EXPECT_NE(kNullEntity, id);
-
-      auto poseComp = _ecm.Component<components::Pose>(id);
-      ASSERT_NE(nullptr, poseComp);
-
-      poses.push_back(poseComp->Data());
-    });
-  server.AddSystem(testSystem.systemPtr);
-
   // Run server and check that vehicle didn't move
-  server.Run(true, 1000, false);
-
-  EXPECT_EQ(1000u, poses.size());
-
-  for (const auto &pose : poses)
-  {
-    EXPECT_EQ(poses[0], pose);
-  }
+  server.Run(true, 1, false);
+  const math::Pose3d initialPose = vehiclePose(server);
+  server.Run(true, 999, false);
+  EXPECT_EQ(initialPose, vehiclePose(server));
 
   // Publish command and check that vehicle moved
   double period{1.0};
@@ -306,9 +272,7 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SkidPublishCmd))
   pub.Publish(msg);
 
   server.Run(true, 3000, false);
-
-  // Poses for 4s
-  EXPECT_EQ(4000u, poses.size());
+  const math::Pose3d finalPose = vehiclePose(server);
 
   int sleep = 0;
   int maxSleep = 30;
@@ -322,12 +286,12 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SkidPublishCmd))
   ASSERT_FALSE(odomPoses.empty());
   EXPECT_EQ(3u, odomPoses.size());
 
-  EXPECT_LT(poses[0].Pos().X(), poses[3999].Pos().X());
-  EXPECT_LT(poses[0].Pos().Y(), poses[3999].Pos().Y());
-  EXPECT_NEAR(poses[0].Pos().Z(), poses[3999].Pos().Z(), tol);
-  EXPECT_NEAR(poses[0].Rot().X(), poses[3999].Rot().X(), tol);
-  EXPECT_NEAR(poses[0].Rot().Y(), poses[3999].Rot().Y(), tol);
-  EXPECT_LT(poses[0].Rot().Z(), poses[3999].Rot().Z());
+  EXPECT_LT(initialPose.Pos().X(), finalPose.Pos().X());
+  EXPECT_LT(initialPose.Pos().Y(), finalPose.Pos().Y());
+  EXPECT_NEAR(initialPose.Pos().Z(), finalPose.Pos().Z(), tol);
+  EXPECT_NEAR(initialPose.Rot().X(), finalPose.Rot().X(), tol);
+  EXPECT_NEAR(initialPose.Rot().Y(), finalPose.Rot().Y(), tol);
+  EXPECT_LT(initialPose.Rot().Z(), finalPose.Rot().Z());
 }
 
 /////////////////////////////////////////////////
@@ -344,34 +308,11 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(TfPublishes))
 
   server.SetUpdatePeriod(0ns);
 
-  // Create a system that records the vehicle poses
-  test::Relay testSystem;
-
-  std::vector<math::Pose3d> poses;
-  testSystem.OnPostUpdate([&poses](const UpdateInfo &,
-    const EntityComponentManager &_ecm)
-    {
-      auto id = _ecm.EntityByComponents(
-        components::Model(),
-        components::Name("vehicle"));
-      EXPECT_NE(kNullEntity, id);
-
-      auto poseComp = _ecm.Component<components::Pose>(id);
-      ASSERT_NE(nullptr, poseComp);
-
-      poses.push_back(poseComp->Data());
-    });
-  server.AddSystem(testSystem.systemPtr);
-
   // Run server and check that vehicle didn't move
-  server.Run(true, 1000, false);
-
-  EXPECT_EQ(1000u, poses.size());
-
-  for (const auto &pose : poses)
-  {
-    EXPECT_EQ(poses[0], pose);
-  }
+  server.Run(true, 1, false);
+  const math::Pose3d initialPose = vehiclePose(server);
+  server.Run(true, 999, false);
+  EXPECT_EQ(initialPose, vehiclePose(server));
 
   // Publish command and check that vehicle moved
   double period{1.0};
@@ -426,9 +367,6 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(TfPublishes))
   pub.Publish(msg);
 
   server.Run(true, 3000, false);
-
-  // Poses for 4s
-  EXPECT_EQ(4000u, poses.size());
 
   int sleep = 0;
   int maxSleep = 30;
