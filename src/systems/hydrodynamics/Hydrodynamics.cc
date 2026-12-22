@@ -276,7 +276,11 @@ void AddWorldPose(
 {
   if (!_ecm.Component<gz::sim::components::WorldPose>(_entity))
   {
-    _ecm.CreateComponent(_entity, gz::sim::components::WorldPose());
+    // Start from the pose in the model, not the origin: physics only fills
+    // this in after the first step, and the current table is looked up at
+    // the link's position on that step too.
+    _ecm.CreateComponent(_entity,
+      gz::sim::components::WorldPose(gz::sim::worldPose(_entity, _ecm)));
   }
 }
 
