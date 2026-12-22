@@ -326,3 +326,28 @@ TEST_F(LogicalAudioTest,
   EXPECT_TRUE(checkedSource1AfterChange);
   EXPECT_TRUE(checkedSource2AfterChange);
 }
+
+/////////////////////////////////////////////////
+TEST_F(LogicalAudioTest,
+       GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(RemoveSourceAndMicrophone))
+{
+  ServerConfig serverConfig;
+  const auto sdfFile = std::string(PROJECT_SOURCE_PATH) +
+    "/test/worlds/logical_audio_sensor_plugin.sdf";
+  serverConfig.SetSdfFile(sdfFile);
+
+  Server server(serverConfig);
+  server.Run(true, 10, false);
+
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto micModel = ecm->EntityByComponents(
+        components::Model(), components::Name("mic_close_model"));
+    ASSERT_NE(kNullEntity, micModel);
+    ecm->RequestRemoveEntity(micModel);
+  }
+
+  server.Run(true, 20, false);
+  EXPECT_FALSE(server.HasEntity("mic_close_model"));
+}
