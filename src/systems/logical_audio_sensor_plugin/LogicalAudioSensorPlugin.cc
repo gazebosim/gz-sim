@@ -214,6 +214,19 @@ void LogicalAudioSensorPlugin::PostUpdate(const UpdateInfo &_info,
     std::chrono::duration_cast<std::chrono::nanoseconds>(_info.simTime);
   const auto nanosecondOffset = (simNanoseconds - simSeconds).count();
 
+  _ecm.EachRemoved<components::LogicalAudioSource>(
+      [&](const Entity &_entity, const components::LogicalAudioSource *) -> bool
+      {
+        this->dataPtr->sourceEntities.erase(_entity);
+        return true;
+      });
+  _ecm.EachRemoved<components::LogicalMicrophone>(
+      [&](const Entity &_entity, const components::LogicalMicrophone *) -> bool
+      {
+        this->dataPtr->micEntities.erase(_entity);
+        return true;
+      });
+
   for (auto & [micEntity, detectionPub] : this->dataPtr->micEntities)
   {
     const auto micPose = worldPose(micEntity, _ecm);
