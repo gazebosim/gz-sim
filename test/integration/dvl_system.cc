@@ -22,6 +22,7 @@
 
 #include <gtest/gtest.h>
 
+#include <gz/common/Filesystem.hh>
 #include <gz/math/Vector3.hh>
 #include <gz/msgs/Utility.hh>
 #include <gz/transport/Node.hh>
@@ -31,8 +32,10 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <fstream>
 #include <iterator>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -143,6 +146,12 @@ TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(UpdatesWhenDue))
   // and then the next update catches up right away. From then on, one
   // every second, at whole seconds.
   const auto messages = velocitySubscription.ReadMessages();
+  std::ostringstream stamps;
+  for (const auto &message : messages)
+  {
+    const auto &stamp = message.header().stamp();
+    stamps << " " << stamp.sec() << "." << stamp.nsec() / 1000000 << " s";
+  }
   const auto onSchedule = [](const msgs::DVLVelocityTracking &_message)
   {
     const auto &stamp = _message.header().stamp();
@@ -150,13 +159,53 @@ TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(UpdatesWhenDue))
   };
   const auto first =
       std::find_if(messages.begin(), messages.end(), onSchedule);
-  ASSERT_NE(messages.end(), first) << "No update at a whole second";
-  EXPECT_LE(std::distance(messages.begin(), first), 2);
-  EXPECT_GE(std::distance(first, messages.end()), 5);
+  ASSERT_NE(messages.end(), first) << "No update at a whole second:"
+                                   << stamps.str();
+  EXPECT_LE(std::distance(messages.begin(), first), 2) << stamps.str();
+  EXPECT_GE(std::distance(first, messages.end()), 5) << stamps.str();
   for (auto it = first; it != messages.end(); ++it)
   {
     const auto &stamp = it->header().stamp();
     EXPECT_EQ(0, stamp.nsec())
-        << "Update at " << stamp.sec() << " s " << stamp.nsec() << " ns";
+        << "Update at " << stamp.sec() << " s " << stamp.nsec() << " ns:"
+        << stamps.str();
   }
+}
+
+//////////////////////////////////////////////////
+// A DVL that can't be created (here, without its <gz:dvl> block) asks for no
+// frames: before, the simulation waited for its first update on every
+// iteration, forever.
+TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(ABrokenSensorAsksForNoFrames))
+{
+  std::ifstream in(common::joinPaths(std::string(PROJECT_SOURCE_PATH), "test",
+      "worlds", "bottomless_pit.sdf"));
+  std::stringstream world;
+  world << in.rdbuf();
+  std::string worldSdf = world.str();
+  const auto begin = worldSdf.find("<gz:dvl>");
+  const auto end = worldSdf.find("</gz:dvl>");
+  ASSERT_NE(std::string::npos, begin);
+  ASSERT_NE(std::string::npos, end);
+  worldSdf.erase(begin, end + std::string("</gz:dvl>").size() - begin);
+  const std::string worldFile = common::joinPaths(
+      std::string(PROJECT_BINARY_PATH), "test", "broken_dvl.sdf");
+  std::ofstream(worldFile) << worldSdf;
+
+  sim::TestFixture fixture(worldFile);
+  std::atomic<uint64_t> frames{0u};
+  common::ConnectionPtr postRenderConn;
+  fixture.OnConfigure(
+      [&](const sim::Entity &, const std::shared_ptr<const sdf::Element> &,
+          sim::EntityComponentManager &, sim::EventManager &_eventMgr)
+      {
+        postRenderConn = _eventMgr.Connect<sim::events::OnDemandPostRender>(
+            [&frames] { ++frames; });
+      }).Finalize();
+
+  constexpr uint64_t kIterations{500u};
+  ASSERT_TRUE(fixture.Server()->Run(true, kIterations, false));
+  EXPECT_LT(frames, kIterations / 10u)
+      << "A DVL that could not be created makes the Sensors system render "
+      << "on every iteration";
 }

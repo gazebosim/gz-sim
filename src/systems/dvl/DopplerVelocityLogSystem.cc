@@ -127,8 +127,13 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   public: gz::rendering::VisualPtr FindEntityVisual(
     gz::rendering::ScenePtr _scene, gz::sim::Entity _entity);
 
-  /// \brief Overload to handle sensor creation requests.
+  /// \brief Overload to handle sensor creation requests. Reports the
+  /// outcome to the simulation thread, in creationResults.
   public: void Handle(requests::CreateSensor _request);
+
+  /// \brief Create a sensor.
+  /// \return True if the sensor was created.
+  public: bool Create(requests::CreateSensor &_request);
 
   /// \brief Overload to handle sensor destruction requests.
   public: void Handle(requests::DestroySensor _request);
@@ -206,6 +211,19 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   /// \brief Entities of known sensors (in simulation thread)
   public: std::unordered_set<gz::sim::Entity> knownSensorEntities;
 
+  /// \brief Entities of sensors whose creation the rendering thread has not
+  /// reported yet (in simulation thread)
+  public: std::unordered_set<gz::sim::Entity> awaitedCreations;
+
+  /// \brief Entities of sensors the rendering thread created (in simulation
+  /// thread)
+  public: std::unordered_set<gz::sim::Entity> createdSensors;
+
+  /// \brief Outcome of each creation request handled by the rendering
+  /// thread, true if the sensor was created, for the simulation thread to
+  /// take. Protected by requestsMutex.
+  public: std::vector<std::pair<gz::sim::Entity, bool>> creationResults;
+
   /// \brief Sensor ID per sensor entity mapping in rendering thread
   public: std::unordered_map<
     gz::sim::Entity, gz::sensors::SensorId> sensorIdPerEntity;
@@ -250,7 +268,8 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   /// thread).
   public: std::chrono::steady_clock::duration simTime{0};
 
-  /// \brief Current simulation time.
+  /// \brief Simulation time at which the next DVL sensor is due; max while
+  /// no sensor has been updated.
   public: std::chrono::steady_clock::duration nextUpdateTime{
     std::chrono::steady_clock::duration::max()};
 
@@ -375,8 +394,21 @@ void DopplerVelocityLogSystem::Implementation::DoPreUpdate(
           sdf, _entity, _parent->Data(), parentName->Data()});
 
       this->knownSensorEntities.insert(_entity);
+      this->awaitedCreations.insert(_entity);
       return true;
     });
+
+  // What the rendering thread created, or failed to create
+  {
+    std::lock_guard<std::mutex> lock(this->requestsMutex);
+    for (const auto &[entity, created] : this->creationResults)
+    {
+      // Removed meanwhile: nothing to track
+      if (this->awaitedCreations.erase(entity) > 0u && created)
+        this->createdSensors.insert(entity);
+    }
+    this->creationResults.clear();
+  }
 
   // Ask for a frame here and not in DoPostUpdate: the Sensors system
   // decides whether to render in this iteration in its PostUpdate, which may
@@ -385,11 +417,16 @@ void DopplerVelocityLogSystem::Implementation::DoPreUpdate(
   std::lock_guard<std::mutex> timeLock(this->timeMutex);
   const bool sensorsDue =
       !_info.paused && this->nextUpdateTime <= _info.simTime;
-  // Until the sensors are created and updated once, which can take a while,
-  // ask for a frame on every iteration, like the Sensors system does for its
-  // own sensors, so that the simulation waits for them.
-  const bool sensorsPending = !this->knownSensorEntities.empty() &&
-      this->nextUpdateTime == std::chrono::steady_clock::duration::max();
+  // From a creation request until the rendering thread has handled it and,
+  // if it created the sensor, updated it once, ask for a frame on every
+  // iteration, like the Sensors system does for its own sensors: until then
+  // nextUpdateTime is unknown here, so DoPreUpdate can't tell when the sensor
+  // is due, and the frames keep the simulation in step with the rendering
+  // thread, which takes a long frame to create the sensor. A sensor that
+  // could not be created asks for nothing.
+  const bool sensorsPending = !this->awaitedCreations.empty() ||
+      (!this->createdSensors.empty() &&
+       this->nextUpdateTime == std::chrono::steady_clock::duration::max());
   if (sensorsDue || sensorsPending || !this->perStepRequests.empty() ||
       this->pendingRequests)
   {
@@ -419,6 +456,8 @@ void DopplerVelocityLogSystem::Implementation::DoPostUpdate(
         this->perStepRequests.push_back(
             requests::DestroySensor{_entity});
         this->knownSensorEntities.erase(_entity);
+        this->awaitedCreations.erase(_entity);
+        this->createdSensors.erase(_entity);
       }
       return true;
     });
@@ -513,6 +552,15 @@ gz::rendering::VisualPtr
 void DopplerVelocityLogSystem::Implementation::Handle(
     requests::CreateSensor _request)
 {
+  const bool created = this->Create(_request);
+  std::lock_guard<std::mutex> lock(this->requestsMutex);
+  this->creationResults.emplace_back(_request.entity, created);
+}
+
+//////////////////////////////////////////////////
+bool DopplerVelocityLogSystem::Implementation::Create(
+    requests::CreateSensor &_request)
+{
   auto *sensor =
       this->sensorManager.CreateSensor<
           gz::sensors::DopplerVelocityLog>(_request.sdf);
@@ -521,7 +569,7 @@ void DopplerVelocityLogSystem::Implementation::Handle(
     gzerr << "Failed to create sensor "
            << "[" << _request.sdf.Name() << "]"
            << std::endl;
-    return;
+    return false;
   }
 
   sensor->SetEntity(_request.entity);
@@ -553,7 +601,7 @@ void DopplerVelocityLogSystem::Implementation::Handle(
              << "[" << _request.sdf.Name() << "]"
              << std::endl;
     }
-    return;
+    return false;
   }
   for (auto renderingSensor : sensor->RenderingSensors())
   {
@@ -565,6 +613,7 @@ void DopplerVelocityLogSystem::Implementation::Handle(
 
   // Force (first) sensor update
   this->needsUpdate = true;
+  return true;
 }
 
 //////////////////////////////////////////////////
