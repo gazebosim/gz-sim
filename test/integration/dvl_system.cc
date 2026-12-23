@@ -99,17 +99,13 @@ TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(RendersOnlyWhenDue))
 
   std::atomic<uint64_t> frames{0u};
   common::ConnectionPtr postRenderConn;
-  common::ConnectionPtr onDemandConn;
   fixture.OnConfigure(
       [&](const sim::Entity &, const std::shared_ptr<const sdf::Element> &,
           sim::EntityComponentManager &, sim::EventManager &_eventMgr)
       {
-        postRenderConn = _eventMgr.Connect<sim::events::PostRender>(
-            [&frames] { ++frames; });
         // Count the frames without asking for any
-        onDemandConn =
-            _eventMgr.Connect<sim::events::OnDemandRenderConnections>(
-            [](unsigned int &_count) { ++_count; });
+        postRenderConn = _eventMgr.Connect<sim::events::OnDemandPostRender>(
+            [&frames] { ++frames; });
       }).Finalize();
 
   transport::Node node;

@@ -194,9 +194,6 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   /// \brief Connection to the render teardown event.
   public: gz::common::ConnectionPtr renderTeardownConn;
 
-  /// \brief Connection to the on-demand render connections event.
-  public: gz::common::ConnectionPtr onDemandRenderConn;
-
   /// \brief Pointer to the event manager
   public: gz::sim::EventManager *eventMgr = nullptr;
 
@@ -272,28 +269,25 @@ void DopplerVelocityLogSystem::Implementation::DoConfigure(
     gz::sim::EntityComponentManager &,
     gz::sim::EventManager &_eventMgr)
 {
+  // DVL sensors ask for the frames that they need with ForceRender in
+  // DoPreUpdate. Connecting to the on-demand render events instead of
+  // PreRender, Render and PostRender keeps the Sensors system from rendering
+  // on every iteration for them.
   this->preRenderConn =
-      _eventMgr.Connect<gz::sim::events::PreRender>(
+      _eventMgr.Connect<gz::sim::events::OnDemandPreRender>(
           std::bind(&Implementation::OnPreRender, this));
 
   this->renderConn =
-      _eventMgr.Connect<gz::sim::events::Render>(
+      _eventMgr.Connect<gz::sim::events::OnDemandRender>(
           std::bind(&Implementation::OnRender, this));
 
   this->postRenderConn =
-      _eventMgr.Connect<gz::sim::events::PostRender>(
+      _eventMgr.Connect<gz::sim::events::OnDemandPostRender>(
           std::bind(&Implementation::OnPostRender, this));
 
   this->renderTeardownConn =
       _eventMgr.Connect<gz::sim::events::RenderTeardown>(
           std::bind(&Implementation::OnRenderTeardown, this));
-
-  // DVL sensors ask for the frames that they need with ForceRender in
-  // DoPreUpdate, so the three connections above must not make the
-  // Sensors system render on every iteration.
-  this->onDemandRenderConn =
-      _eventMgr.Connect<gz::sim::events::OnDemandRenderConnections>(
-          [](unsigned int &_count) { _count += 3u; });
 
   this->eventMgr = &_eventMgr;
 }
