@@ -1,5 +1,100 @@
 ## Gazebo Sim 10.x
 
+### Gazebo Sim 10.8.0 (2026-12-23)
+
+1. Sensors: don't wait for an update the rendering thread won't apply
+    * [Pull request #4439](https://github.com/gazebosim/gz-sim/pull/4439)
+
+1. Sensors: let systems render on demand
+    * [Pull request #4462](https://github.com/gazebosim/gz-sim/pull/4462)
+
+1. Fix: Make "Save world as..." menu append .sdf if missing
+    * [Pull request #4461](https://github.com/gazebosim/gz-sim/pull/4461)
+
+1. Add kinematic force torque sensor system
+    * [Pull request #4347](https://github.com/gazebosim/gz-sim/pull/4347)
+
+1. Bump gz-physics bazel dependency
+    * [Pull request #4453](https://github.com/gazebosim/gz-sim/pull/4453)
+
+1. MulticopterMotorModel: publish rotor speed on motorSpeedPubTopic
+    * [Pull request #3982](https://github.com/gazebosim/gz-sim/pull/3982)
+
+1. Fix Server::Run startup cond.wait deadlock and lock TOCTOU
+    * [Pull request #4421](https://github.com/gazebosim/gz-sim/pull/4421)
+
+1. Rename Server::Ecm to Server::EcmScope and add usage examples
+    * [Pull request #3964](https://github.com/gazebosim/gz-sim/pull/3964)
+
+1. Add EcmGuard for thread-safe RAII access to the EntityComponentManager
+    * [Pull request #3936](https://github.com/gazebosim/gz-sim/pull/3936)
+
+1. JointTrajectoryController: honor the requested trajectory start time
+    * [Pull request #4446](https://github.com/gazebosim/gz-sim/pull/4446)
+
+1. docker: replace apt-key with a signed-by keyring
+    * [Pull request #4381](https://github.com/gazebosim/gz-sim/pull/4381)
+
+1. Fix contact system test thread safety
+    * [Pull request #4411](https://github.com/gazebosim/gz-sim/pull/4411)
+
+1. Fix depth image wait loop in battery sensors test
+    * [Pull request #4430](https://github.com/gazebosim/gz-sim/pull/4430)
+
+1. Fix use-after-free in test helper Subscription teardown
+    * [Pull request #4238](https://github.com/gazebosim/gz-sim/pull/4238)
+
+1. fix(joint_state_publisher): implement ISystemReset to reset lastUpdateTime
+    * [Pull request #4415](https://github.com/gazebosim/gz-sim/pull/4415)
+
+1. Update bazel version and mac support
+    * [Pull request #4406](https://github.com/gazebosim/gz-sim/pull/4406)
+
+1. Wait for message received in entity_system test
+    * [Pull request #4408](https://github.com/gazebosim/gz-sim/pull/4408)
+
+1. Backport macos bazel CI fixes to Jetty
+    * [Pull request #4364](https://github.com/gazebosim/gz-sim/pull/4364)
+
+1. Fix gz-sim.pc Qt6 requirements to use a lower version bound
+    * [Pull request #4380](https://github.com/gazebosim/gz-sim/pull/4380)
+
+1. Hydrodynamics: fix the sign of the added mass Coriolis force
+    * [Pull request #4374](https://github.com/gazebosim/gz-sim/pull/4374)
+
+1. Fix leak in MeshInertiaCalculator
+    * [Pull request #4362](https://github.com/gazebosim/gz-sim/pull/4362)
+
+1. Optimize Bazel CI cache usage to prevent cache evictions
+    * [Pull request #4340](https://github.com/gazebosim/gz-sim/pull/4340)
+
+1. AdvancedLiftDrag: preserve aerodynamic force at zero angle of attack
+    * [Pull request #4294](https://github.com/gazebosim/gz-sim/pull/4294)
+
+1. Physics: compare contact penetration depth in contactsEql
+    * [Pull request #4301](https://github.com/gazebosim/gz-sim/pull/4301)
+
+1. doc: resolve Doxygen section collision, ref parsing, and parameter warnings
+    * [Pull request #4297](https://github.com/gazebosim/gz-sim/pull/4297)
+
+1. TrajectoryFollower: rotate the commanded wrench with the link orientation
+    * [Pull request #4289](https://github.com/gazebosim/gz-sim/pull/4289)
+
+1. JointController: update the shared PID once per step
+    * [Pull request #4287](https://github.com/gazebosim/gz-sim/pull/4287)
+
+1. SceneManager: skip loading the skin mesh for actors without a skin
+    * [Pull request #4285](https://github.com/gazebosim/gz-sim/pull/4285)
+
+1. ForceTorque: shift the wrench to the sensor origin before rotating it
+    * [Pull request #4241](https://github.com/gazebosim/gz-sim/pull/4241)
+
+1. Physics: flip contact normal and force when indexed under collision2
+    * [Pull request #4252](https://github.com/gazebosim/gz-sim/pull/4252)
+
+1. LookupWheelSlip: use the image width as the row stride
+    * [Pull request #4244](https://github.com/gazebosim/gz-sim/pull/4244)
+
 ### Gazebo Sim 10.7.0 (2026-11-17)
 
 1. doc: fix detachable joints tutorial parameters and model command formatting (backport #4216)
