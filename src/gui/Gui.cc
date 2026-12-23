@@ -20,6 +20,13 @@
 #include <gz/msgs/stringmsg_v.pb.h>
 #include <tinyxml2.h>
 
+#include <QLibraryInfo>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QScreen>
 
 #include <gz/common/Console.hh>
@@ -360,7 +367,8 @@ std::unique_ptr<gz::gui::Application> createGui(
   }
 
   // check for wayland and force to use X for rendering
-  if (QString::fromLocal8Bit(qgetenv("XDG_SESSION_TYPE")) == "wayland")
+  if (QString::fromLocal8Bit(qgetenv("XDG_SESSION_TYPE")) == "wayland" ||
+      !QString::fromLocal8Bit(qgetenv("WAYLAND_DISPLAY")).isEmpty())
   {
     if (QString::fromLocal8Bit(qgetenv("QT_QPA_PLATFORM")).isEmpty())
     {

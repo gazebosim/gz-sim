@@ -15,10 +15,15 @@ find_package(gz-cmake REQUIRED)
 #============================================================================
 # Configure the project
 #============================================================================
-set(CMAKE_CXX_STANDARD 17)
+if(NOT DEFINED CMAKE_CXX_STANDARD)
+  set(CMAKE_CXX_STANDARD 17)
+endif()
+if(CMAKE_CXX_STANDARD LESS 17)
+  message(FATAL_ERROR "${PROJECT_NAME} requires C++17 or newer")
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-gz_configure_project(VERSION_SUFFIX pre1)
+gz_configure_project(VERSION_SUFFIX pre3)
 
 #============================================================================
 # Set project-specific options
@@ -134,6 +139,7 @@ if(ENABLE_GUI)
       Quick
       QuickControls2
     REQUIRED
+    PKGCONFIG_VER_COMPARISON >=
     PKGCONFIG "Qt${QT_MAJOR_VERSION}Core Qt${QT_MAJOR_VERSION}Quick Qt${QT_MAJOR_VERSION}QuickControls2")
 endif()
 

@@ -18,6 +18,9 @@
 
 #include <gz/common/Console.hh>
 #include <gz/sim/Util.hh>
+
+#include <QQmlContext>
+
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/Recreate.hh"
 #include <gz/sim/EntityComponentManager.hh>

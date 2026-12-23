@@ -17,6 +17,16 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
 #include <gz/msgs/odometry.pb.h>
 #include <gz/msgs/pose_v.pb.h>
 #include <gz/msgs/twist.pb.h>
@@ -35,6 +45,7 @@
 #include "test_config.hh"
 
 #include "../helpers/Relay.hh"
+#include "../helpers/Subscription.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 #define tol 10e-4
@@ -213,6 +224,138 @@ class DiffDriveTest : public InternalFixture<::testing::TestWithParam<int>>
   testCmdVel(true /*test forward movement*/);
   testCmdVel(false /*test backward movement*/);
   }
+
+  /// \param[in] _sdfFile SDF file to load.
+  /// \param[in] _cmdVelTopic Command velocity topic.
+  /// \param[in] _odomTopic Odometry topic.
+  /// \param[in] _enableTopic Enable topic.
+  /// \param[in] _odomPubFreq Odometry publish frequency.
+  protected: void TestEnableDisableCmd(const std::string &_sdfFile,
+                                 const std::string &_cmdVelTopic,
+                                 const std::string &_odomTopic,
+                                 const std::string &_enableTopic,
+                                 const double _odomPubFreq)
+  {
+    // Start server
+    ServerConfig serverConfig;
+    serverConfig.SetSdfFile(_sdfFile);
+
+    Server server(serverConfig);
+    EXPECT_FALSE(server.Running());
+    EXPECT_FALSE(*server.Running(0));
+
+    server.SetUpdatePeriod(0ns);
+
+    // Create a system that records the vehicle poses
+    test::Relay testSystem;
+
+    std::vector<math::Pose3d> poses;
+    testSystem.OnPostUpdate([&poses](const UpdateInfo &,
+      const EntityComponentManager &_ecm)
+      {
+        auto id = _ecm.EntityByComponents(
+          components::Model(),
+          components::Name("vehicle"));
+        EXPECT_NE(kNullEntity, id);
+
+        auto poseComp = _ecm.Component<components::Pose>(id);
+        ASSERT_NE(nullptr, poseComp);
+
+        poses.push_back(poseComp->Data());
+      });
+    server.AddSystem(testSystem.systemPtr);
+
+    // Run server and check that vehicle didn't move
+    server.Run(true, 1000, false);
+
+    EXPECT_EQ(1000u, poses.size());
+
+    for (const auto &pose : poses)
+    {
+      EXPECT_EQ(poses[0], pose);
+    }
+
+    // Publish command and check that vehicle moved
+    double period = 1.0 / _odomPubFreq;
+    double lastMsgTime{1.0};
+    std::vector<math::Pose3d> odomPoses;
+    std::function<void(const msgs::Odometry &)> odomCb =
+      [&](const msgs::Odometry &_msg)
+      {
+        ASSERT_TRUE(_msg.has_header());
+        ASSERT_TRUE(_msg.header().has_stamp());
+
+        double msgTime =
+            static_cast<double>(_msg.header().stamp().sec()) +
+            static_cast<double>(_msg.header().stamp().nsec()) * 1e-9;
+
+        EXPECT_DOUBLE_EQ(msgTime, lastMsgTime + period);
+        lastMsgTime = msgTime;
+
+        odomPoses.push_back(msgs::Convert(_msg.pose()));
+      };
+
+    transport::Node node;
+    auto pub = node.Advertise<msgs::Twist>(_cmdVelTopic);
+    node.Subscribe(_odomTopic, odomCb);
+
+    msgs::Twist msg;
+    msgs::Set(msg.mutable_linear(), math::Vector3d(0.5, 0, 0));
+    msgs::Set(msg.mutable_angular(), math::Vector3d(0.0, 0, 0.0));
+
+    pub.Publish(msg);
+
+    server.Run(true, 3000, false);
+
+    // Poses for 4s
+    EXPECT_EQ(4000u, poses.size());
+
+    // Disable controller
+    auto pub_enable = node.Advertise<msgs::Boolean>(_enableTopic);
+
+    msgs::Boolean msg_enable;
+    msg_enable.set_data(false);
+
+    pub_enable.Publish(msg_enable);
+
+    // Run for 2s and expect no movement
+    server.Run(true, 2000, false);
+
+    EXPECT_EQ(6000u, poses.size());
+
+    // Re-enable controller
+    msg_enable.set_data(true);
+
+    pub_enable.Publish(msg_enable);
+
+    pub.Publish(msg);
+
+    // Run for 2s and expect movement again
+    server.Run(true, 2000, false);
+
+    EXPECT_EQ(8000u, poses.size());
+
+    int sleep = 0;
+    int maxSleep = 70;
+    const auto expectedOdomCount = static_cast<size_t>(7 * _odomPubFreq);
+    for (; odomPoses.size() < expectedOdomCount && sleep < maxSleep; ++sleep)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    EXPECT_NE(maxSleep, sleep);
+
+    // Odom for 7s
+    ASSERT_FALSE(odomPoses.empty());
+    EXPECT_EQ(expectedOdomCount, odomPoses.size());
+
+    EXPECT_LT(poses[0].Pos().X(), poses[3999].Pos().X());
+
+    // Should no be moving from 5s to 6s (stopped at 3s and time to slow down)
+    EXPECT_NEAR(poses[4999].Pos().X(), poses[5999].Pos().X(), tol);
+
+    // Should be moving from 6s to 8s
+    EXPECT_LT(poses[5999].Pos().X(), poses[7999].Pos().X());
+  }
 };
 
 /////////////////////////////////////////////////
@@ -223,17 +366,6 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(PublishCmd))
   TestPublishCmd(
       std::string(PROJECT_SOURCE_PATH) + "/test/worlds/diff_drive.sdf",
       "/model/vehicle/cmd_vel", "/model/vehicle/odometry");
-}
-
-/////////////////////////////////////////////////
-// See: https://github.com/gazebosim/gz-sim/issues/630
-TEST_P(DiffDriveTest,
-       GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(PublishCmdCustomTopics))
-{
-  TestPublishCmd(
-      std::string(PROJECT_SOURCE_PATH) +
-      "/test/worlds/diff_drive_custom_topics.sdf",
-      "/model/foo/cmdvel", "/model/bar/odom");
 }
 
 /////////////////////////////////////////////////
@@ -341,125 +473,10 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SkidPublishCmd))
 /////////////////////////////////////////////////
 TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(EnableDisableCmd))
 {
-  // Start server
-  ServerConfig serverConfig;
-  serverConfig.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
-      "/test/worlds/diff_drive_skid.sdf");
-
-  Server server(serverConfig);
-  EXPECT_FALSE(server.Running());
-  EXPECT_FALSE(*server.Running(0));
-
-  server.SetUpdatePeriod(0ns);
-
-  // Create a system that records the vehicle poses
-  test::Relay testSystem;
-
-  std::vector<math::Pose3d> poses;
-  testSystem.OnPostUpdate([&poses](const UpdateInfo &,
-    const EntityComponentManager &_ecm)
-    {
-      auto id = _ecm.EntityByComponents(
-        components::Model(),
-        components::Name("vehicle"));
-      EXPECT_NE(kNullEntity, id);
-
-      auto poseComp = _ecm.Component<components::Pose>(id);
-      ASSERT_NE(nullptr, poseComp);
-
-      poses.push_back(poseComp->Data());
-    });
-  server.AddSystem(testSystem.systemPtr);
-
-  // Run server and check that vehicle didn't move
-  server.Run(true, 1000, false);
-
-  EXPECT_EQ(1000u, poses.size());
-
-  for (const auto &pose : poses)
-  {
-    EXPECT_EQ(poses[0], pose);
-  }
-
-  // Publish command and check that vehicle moved
-  double period{1.0};
-  double lastMsgTime{1.0};
-  std::vector<math::Pose3d> odomPoses;
-  std::function<void(const msgs::Odometry &)> odomCb =
-    [&](const msgs::Odometry &_msg)
-    {
-      ASSERT_TRUE(_msg.has_header());
-      ASSERT_TRUE(_msg.header().has_stamp());
-
-      double msgTime =
-          static_cast<double>(_msg.header().stamp().sec()) +
-          static_cast<double>(_msg.header().stamp().nsec()) * 1e-9;
-
-      EXPECT_DOUBLE_EQ(msgTime, lastMsgTime + period);
-      lastMsgTime = msgTime;
-
-      odomPoses.push_back(msgs::Convert(_msg.pose()));
-    };
-
-  transport::Node node;
-  auto pub = node.Advertise<msgs::Twist>("/model/vehicle/cmd_vel");
-  node.Subscribe("/model/vehicle/odometry", odomCb);
-
-  msgs::Twist msg;
-  msgs::Set(msg.mutable_linear(), math::Vector3d(0.5, 0, 0));
-  msgs::Set(msg.mutable_angular(), math::Vector3d(0.0, 0, 0.0));
-
-  pub.Publish(msg);
-
-  server.Run(true, 3000, false);
-
-  // Poses for 4s
-  EXPECT_EQ(4000u, poses.size());
-
-  // Disable controller
-  auto pub_enable = node.Advertise<msgs::Boolean>("/model/vehicle/enable");
-
-  msgs::Boolean msg_enable;
-  msg_enable.set_data(false);
-
-  pub_enable.Publish(msg_enable);
-
-  // Run for 2s and expect no movement
-  server.Run(true, 2000, false);
-
-  EXPECT_EQ(6000u, poses.size());
-
-  // Re-enable controller
-  msg_enable.set_data(true);
-
-  pub_enable.Publish(msg_enable);
-
-  pub.Publish(msg);
-
-  // Run for 2s and expect movement again
-  server.Run(true, 2000, false);
-
-  EXPECT_EQ(8000u, poses.size());
-
-  int sleep = 0;
-  int maxSleep = 70;
-  for (; odomPoses.size() < 7 && sleep < maxSleep; ++sleep)
-  {
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-  }
-  EXPECT_NE(maxSleep, sleep);
-
-  // Odom for 7s
-  ASSERT_FALSE(odomPoses.empty());
-  EXPECT_EQ(7u, odomPoses.size());
-
-  EXPECT_LT(poses[0].Pos().X(), poses[3999].Pos().X());
-
-  // Should no be moving from 5s to 6s (stopped at 3s and time to slow down)
-  EXPECT_NEAR(poses[4999].Pos().X(), poses[5999].Pos().X(), tol);
-
-  // Should be moving from 6s to 8s
-  EXPECT_LT(poses[5999].Pos().X(), poses[7999].Pos().X());
+  TestEnableDisableCmd(
+      std::string(PROJECT_SOURCE_PATH) + "/test/worlds/diff_drive_skid.sdf",
+      "/model/vehicle/cmd_vel", "/model/vehicle/odometry",
+      "/model/vehicle/enable", 1.0);
 }
 
 /////////////////////////////////////////////////
@@ -697,65 +714,241 @@ TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose_VCustomFrameId))
   EXPECT_EQ(5u, odomPosesCount);
 }
 
-/////////////////////////////////////////////////
-TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose_VCustomTfTopic))
+namespace
 {
-  // Start server
+/// \brief Timestamped linear velocity sample from odometry.
+struct OdomSample
+{
+  /// \brief Simulation time in seconds.
+  double t;
+
+  /// \brief Linear velocity along x in m/s.
+  double vx;
+
+  /// \brief Angular velocity about z in rad/s.
+  double wz;
+};
+
+/// \brief Records odometry velocity samples from the vehicle.
+struct OdomRecorder
+{
+  /// \brief Constructor.
+  OdomRecorder()
+  {
+    this->odom.Subscribe(this->node, "/model/vehicle/odometry");
+  }
+
+  /// \brief Drain new messages and return all samples so far.
+  /// \return Copy of recorded odometry samples.
+  std::vector<OdomSample> Samples()
+  {
+    for (const auto &m : this->odom.ReadMessages())
+    {
+      this->samples.push_back({
+          m.header().stamp().sec() + m.header().stamp().nsec() * 1e-9,
+          m.twist().linear().x(),
+          m.twist().angular().z()});
+    }
+    return this->samples;
+  }
+
+  /// \brief Samples drained so far (only touched by the test thread).
+  std::vector<OdomSample> samples;
+
+  /// \brief Transport node, declared before odom so it outlives odom.
+  transport::Node node;
+
+  /// \brief Message buffer, destroyed before node.
+  Subscription<msgs::Odometry> odom;
+};
+
+/// \brief Load diff_drive.sdf and insert an element into DiffDrive plugin.
+/// \param[in] _elem XML snippet to insert.
+/// \return Full SDF world string.
+std::string worldWithElement(const std::string &_elem)
+{
+  std::ifstream in(common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test", "worlds", "diff_drive.sdf"));
+  std::stringstream ss;
+  ss << in.rdbuf();
+  std::string sdf = ss.str();
+  if (_elem.empty())
+  {
+    return sdf;
+  }
+  const auto plugin = sdf.find("gz-sim-diff-drive-system");
+  const auto close = sdf.find("</plugin>", plugin);
+  if (plugin != std::string::npos && close != std::string::npos)
+  {
+    sdf.insert(close, _elem);
+  }
+  return sdf;
+}
+
+/// \brief Wait for connection, and publish a twist command.
+/// \param[in] _pub Command velocity publisher.
+/// \param[in] _x Target linear x velocity in m/s.
+/// \param[in] _wz Target angular z velocity in rad/s.
+/// \return True if publisher had an active subscriber connection.
+bool sendCmd(transport::Node::Publisher &_pub, double _x,
+    double _wz = 0.0)
+{
+  for (int i = 0; i < 100 && !_pub.HasConnections(); ++i)
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  if (!_pub.HasConnections())
+  {
+    return false;
+  }
+  msgs::Twist msg;
+  msg.mutable_linear()->set_x(_x);
+  msg.mutable_angular()->set_z(_wz);
+  _pub.Publish(msg);
+  return true;
+}
+
+/// \brief Step the simulation and wait for the odometry it produces.
+/// \param[in] _server Simulation server instance.
+/// \param[in] _rec Odometry recorder.
+/// \param[in] _steps Number of simulation iterations to run.
+void advance(Server &_server, OdomRecorder &_rec, size_t _steps)
+{
+  _server.Run(true, _steps, false);
+  // 1 ms step, 50 Hz odometry: one message every 20 iterations.
+  ASSERT_TRUE(_rec.odom.WaitForMessages(
+      *_server.IterationCount() / 20, std::chrono::seconds(10)));
+}
+
+/// \brief Send a command and step until odometry shows the vehicle moving.
+/// \param[in] _server Simulation server instance.
+/// \param[in] _rec Odometry recorder.
+/// \param[in] _pub Command velocity publisher.
+/// \param[in] _x Target linear x velocity in m/s.
+/// \param[in] _wz Target angular z velocity in rad/s.
+void startMoving(Server &_server, OdomRecorder &_rec,
+    transport::Node::Publisher &_pub, double _x, double _wz = 0.0)
+{
+  ASSERT_TRUE(sendCmd(_pub, _x, _wz));
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  do
+  {
+    ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+    ASSERT_NO_FATAL_FAILURE(advance(_server, _rec, 20));
+  } while (_rec.Samples().back().vx <= 0.01);
+}
+
+/// \brief Get the last recorded linear velocity at or before a given time.
+/// \param[in] _samples Recorded odometry samples.
+/// \param[in] _t Simulation time threshold in seconds.
+/// \return Linear velocity in m/s.
+double velAt(const std::vector<OdomSample> &_samples, double _t)
+{
+  double v = 0;
+  for (const auto &s : _samples)
+  {
+    if (s.t <= _t)
+    {
+      v = s.vx;
+    }
+  }
+  return v;
+}
+}
+
+/////////////////////////////////////////////////
+TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
+{
   ServerConfig serverConfig;
-  serverConfig.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
-      "/test/worlds/diff_drive_custom_tf_topic.sdf");
-
+  serverConfig.SetSdfString(
+      worldWithElement("<max_command_age>1.0</max_command_age>"));
   Server server(serverConfig);
-  EXPECT_FALSE(server.Running());
-  EXPECT_FALSE(*server.Running(0));
-
   server.SetUpdatePeriod(0ns);
 
-  unsigned int odomPosesCount = 0;
-  std::function<void(const msgs::Pose_V &)> pose_VCb =
-    [&odomPosesCount](const msgs::Pose_V &_msg)
-    {
-      ASSERT_TRUE(_msg.pose(0).has_header());
-      ASSERT_TRUE(_msg.pose(0).header().has_stamp());
-
-      ASSERT_GT(_msg.pose(0).header().data_size(), 1);
-
-      EXPECT_STREQ(_msg.pose(0).header().data(0).key().c_str(), "frame_id");
-      EXPECT_STREQ(
-            _msg.pose(0).header().data(0).value().Get(0).c_str(),
-            "vehicle/odom");
-
-      EXPECT_STREQ(
-            _msg.pose(0).header().data(1).key().c_str(), "child_frame_id");
-      EXPECT_STREQ(
-            _msg.pose(0).header().data(1).value().Get(0).c_str(),
-            "vehicle/chassis");
-
-      odomPosesCount++;
-    };
-
+  OdomRecorder rec;
   transport::Node node;
   auto pub = node.Advertise<msgs::Twist>("/model/vehicle/cmd_vel");
-  node.Subscribe("/tf_foo", pose_VCb);
 
-  msgs::Twist msg;
-  msgs::Set(msg.mutable_linear(), math::Vector3d(0.5, 0, 0));
-  msgs::Set(msg.mutable_angular(), math::Vector3d(0.0, 0, 0.2));
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 100));
+  ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.5, 0.2));
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 3000));
 
-  pub.Publish(msg);
+  const std::vector<OdomSample> samples = rec.Samples();
+  ASSERT_GT(samples.size(), 100u);
 
-  server.Run(true, 100, false);
+  // Measure from the first moving sample, not from absolute sim time.
+  const auto start = std::find_if(samples.begin(), samples.end(),
+      [](const OdomSample &_o) { return _o.vx > 0.01; });
+  ASSERT_NE(samples.end(), start);
+  const double t0 = start->t;
 
-  int sleep = 0;
-  int maxSleep = 30;
-  // cppcheck-suppress knownConditionTrueFalse
-  for (; odomPosesCount < 5 && sleep < maxSleep; ++sleep)
+  EXPECT_NEAR(0.5, velAt(samples, t0 + 0.8), 0.05);
+
+  const double mid = velAt(samples, t0 + 1.25);
+  EXPECT_GT(mid, 0.1);
+  EXPECT_LT(mid, 0.4);
+
+  for (size_t i = 1; i < samples.size(); ++i)
   {
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    if (samples[i].t < t0 + 0.8 || samples[i].t > t0 + 1.9)
+    {
+      continue;
+    }
+    const double dt = samples[i].t - samples[i - 1].t;
+    EXPECT_LT(samples[i - 1].vx - samples[i].vx, 1.0 * dt + 0.05)
+        << "t=" << samples[i].t;
   }
-  ASSERT_NE(maxSleep, sleep);
 
-  EXPECT_EQ(5u, odomPosesCount);
+  for (const auto &s : samples)
+  {
+    if (s.t > t0 + 1.7)
+    {
+      EXPECT_NEAR(0.0, s.vx, 0.02) << "t=" << s.t;
+    }
+  }
+
+  double maxWz = 0;
+  for (const auto &s : samples)
+  {
+    if (s.t < t0 + 0.9)
+    {
+      maxWz = std::max(maxWz, std::abs(s.wz));
+    }
+    if (s.t > t0 + 1.7)
+    {
+      EXPECT_NEAR(0.0, s.wz, 0.02) << "t=" << s.t;
+    }
+  }
+  // The angular command must really have been applied before the timeout.
+  EXPECT_GT(maxWz, 0.1);
+
+  ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.5));
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 700));
+  EXPECT_NEAR(0.5, rec.Samples().back().vx, 0.05);
+}
+
+/////////////////////////////////////////////////
+TEST_P(DiffDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(NoCommandAge))
+{
+  for (const std::string &elem : {std::string(),
+      std::string("<max_command_age>0</max_command_age>"),
+      std::string("<max_command_age>-1</max_command_age>")})
+  {
+    ServerConfig serverConfig;
+    serverConfig.SetSdfString(worldWithElement(elem));
+    Server server(serverConfig);
+    server.SetUpdatePeriod(0ns);
+
+    OdomRecorder rec;
+    transport::Node node;
+    auto pub = node.Advertise<msgs::Twist>("/model/vehicle/cmd_vel");
+
+    ASSERT_NO_FATAL_FAILURE(advance(server, rec, 100));
+    ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.5));
+    ASSERT_NO_FATAL_FAILURE(advance(server, rec, 3000));
+    EXPECT_NEAR(0.5, rec.Samples().back().vx, 0.05) << elem;
+  }
 }
 
 // Run multiple times

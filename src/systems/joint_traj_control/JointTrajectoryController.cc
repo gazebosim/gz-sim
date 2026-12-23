@@ -26,6 +26,7 @@
 #include <gz/sim/components/Name.hh>
 #include <gz/sim/components/ParentEntity.hh>
 #include <gz/sim/Model.hh>
+#include <gz/sim/Util.hh>
 
 #include <gz/math/PID.hh>
 
@@ -285,6 +286,9 @@ class gz::sim::systems::JointTrajectoryControllerPrivate
   /// \brief Publisher of the progress for currently followed trajectory
   public: transport::Node::Publisher progressPub;
 
+  /// \brief Resolved topic names
+  public: JointTrajectoryController::TopicNames resolvedTopicNames;
+
   /// \brief Map of actuated joints, where the first entry of pair is the name
   /// of the joint
   public: std::map<std::string, ActuatedJoint> actuatedJoints;
@@ -314,6 +318,9 @@ JointTrajectoryController::JointTrajectoryController()
     : dataPtr(std::make_unique<JointTrajectoryControllerPrivate>())
 {
 }
+
+//////////////////////////////////////////////////
+JointTrajectoryController::~JointTrajectoryController() = default;
 
 //////////////////////////////////////////////////
 void JointTrajectoryController::Configure(
@@ -364,46 +371,53 @@ void JointTrajectoryController::Configure(
   }
 
   // Get additional parameters from SDF
-  if (_sdf->HasAttribute("use_header_start_time"))
+  if (auto headerStartTimeElem = _sdf->FindElement("use_header_start_time"))
   {
-    this->dataPtr->useHeaderStartTime =
-        _sdf->Get<bool>("use_header_start_time");
+    this->dataPtr->useHeaderStartTime = headerStartTimeElem->Get<bool>();
   }
   else
   {
     this->dataPtr->useHeaderStartTime = false;
   }
 
+  // Generate namespace
+  std::string ns = scopedNamespace(_ecm, model.Entity());
+  std::string defaultPrefix = "/model/" + model.Name(_ecm);
+
   // Subscribe to joint trajectory commands
-  auto trajectoryTopic = _sdf->Get<std::string>("topic");
-  if (trajectoryTopic.empty())
+  auto &resolvedTopicNames = this->dataPtr->resolvedTopicNames;
+  TopicNameOptions trajectoryTopicOptions;
+  trajectoryTopicOptions.sdfElementName = "topic";
+  trajectoryTopicOptions.topicNamespace = ns;
+  trajectoryTopicOptions.defaultTopicPrefix = defaultPrefix;
+  trajectoryTopicOptions.defaultTopicSuffix = "joint_trajectory";
+  resolvedTopicNames.trajectoryTopic = resolvedTopicName(
+      _sdf, trajectoryTopicOptions);
+  if (resolvedTopicNames.trajectoryTopic.empty())
   {
-    // If not specified, use the default topic based on model name
-    trajectoryTopic = "/model/" + model.Name(_ecm) + "/joint_trajectory";
-  }
-  // Make sure the topic is valid
-  const auto validTrajectoryTopic = transport::TopicUtils::AsValidTopic(
-      trajectoryTopic);
-  if (validTrajectoryTopic.empty())
-  {
-    gzerr << "[JointTrajectoryController] Cannot subscribe to invalid topic ["
-           << trajectoryTopic << "].\n";
+    gzerr << "[JointTrajectoryController] Failed to find a valid topic name "
+          << "for joint trajectory commands. Check the <topic> and the "
+          << "namespace attribute in the SDF." << std::endl;
     return;
   }
+
   // Subscribe
   gzmsg << "[JointTrajectoryController] Subscribing to joint trajectory"
-            " commands on topic [" << validTrajectoryTopic << "].\n";
+            " commands on topic [" << resolvedTopicNames.trajectoryTopic
+        << "].\n";
   this->dataPtr->node.Subscribe(
-      validTrajectoryTopic,
+      resolvedTopicNames.trajectoryTopic,
       &JointTrajectoryControllerPrivate::JointTrajectoryCallback,
       this->dataPtr.get());
 
   // Advertise progress
-  const auto progressTopic = validTrajectoryTopic + "_progress";
+  resolvedTopicNames.progressTopic =
+      resolvedTopicNames.trajectoryTopic + "_progress";
   gzmsg << "[JointTrajectoryController] Advertising joint trajectory progress"
-            " on topic [" << progressTopic << "].\n";
+            " on topic [" << resolvedTopicNames.progressTopic << "].\n";
   this->dataPtr->progressPub =
-      this->dataPtr->node.Advertise<gz::msgs::Float>(progressTopic);
+      this->dataPtr->node.Advertise<gz::msgs::Float>(
+          resolvedTopicNames.progressTopic);
 }
 
 //////////////////////////////////////////////////
@@ -449,11 +463,12 @@ void JointTrajectoryController::PreUpdate(
 
     if (this->dataPtr->trajectory.status == Trajectory::New)
     {
-      // Set trajectory start time if not set before
-      if (this->dataPtr->trajectory.startTime.count() == 0)
+      // Start unstamped trajectories and stamps already due at the previous
+      // step from the current simulation time.
+      auto &startTime = this->dataPtr->trajectory.startTime;
+      if (startTime.count() == 0 || startTime <= _info.simTime - _info.dt)
       {
-        this->dataPtr->trajectory.startTime = _info.simTime;
-        this->dataPtr->trajectory.status = Trajectory::Active;
+        startTime = _info.simTime;
       }
 
       // If the new trajectory has no points, consider it reached
@@ -461,9 +476,11 @@ void JointTrajectoryController::PreUpdate(
       {
         this->dataPtr->trajectory.status = Trajectory::Reached;
       }
-
-      // Update is always needed for a new trajectory
-      isTargetUpdateRequired = true;
+      else if (startTime <= _info.simTime)
+      {
+        this->dataPtr->trajectory.status = Trajectory::Active;
+        isTargetUpdateRequired = true;
+      }
     }
 
     if (this->dataPtr->trajectory.status == Trajectory::Active)
@@ -518,6 +535,13 @@ void JointTrajectoryController::PreUpdate(
     auto *joint = &actuatedJoint.second;
     joint->Update(_ecm, _info.dt);
   }
+}
+
+//////////////////////////////////////////////////
+JointTrajectoryController::TopicNames
+JointTrajectoryController::ResolvedTopicNames() const
+{
+  return this->dataPtr->resolvedTopicNames;
 }
 
 ////////////////////////////////////////
@@ -642,7 +666,7 @@ void JointTrajectoryControllerPrivate::JointTrajectoryCallback(
 
   // Warn user that accelerations are currently ignored if the first point
   // contains them
-  if (_msg.points(0).accelerations_size() > 0)
+  if (_msg.points_size() > 0 && _msg.points(0).accelerations_size() > 0)
   {
     gzwarn << "[JointTrajectoryController] JointTrajectory message contains"
                " acceleration commands, which are currently ignored.\n";
@@ -657,21 +681,14 @@ void JointTrajectoryControllerPrivate::JointTrajectoryCallback(
                " received while executing a previous trajectory.\n";
   }
 
-  // Get start time of the trajectory from message header if desired
-  // If not enabled or there is no header, set start time to 0 and determine
-  // it later from simTime
-  if (this->useHeaderStartTime && _msg.has_header())
+  // Use simulation time when header timing is disabled or the stamp is absent.
+  this->trajectory.startTime = std::chrono::steady_clock::duration::zero();
+  if (this->useHeaderStartTime && _msg.has_header() &&
+      _msg.header().has_stamp())
   {
-    if (_msg.header().has_stamp())
-    {
-      const auto stamp = _msg.header().stamp();
-      this->trajectory.startTime = std::chrono::seconds(stamp.sec()) +
-                                   std::chrono::nanoseconds(stamp.nsec());
-    }
-  }
-  else
-  {
-    this->trajectory.startTime = std::chrono::nanoseconds(0);
+    const auto stamp = _msg.header().stamp();
+    this->trajectory.startTime = std::chrono::seconds(stamp.sec()) +
+                                 std::chrono::nanoseconds(stamp.nsec());
   }
 
   // Reset for a new trajectory

@@ -135,6 +135,9 @@ class gz::sim::systems::MecanumDrivePrivate
   /// \brief The model's canonical link.
   public: Link canonicalLink{kNullEntity};
 
+  /// \brief Resolved topic names
+  public: MecanumDrive::TopicNames resolvedTopicNames;
+
   /// \brief Update period calculated from <odom__publish_frequency>.
   public: std::chrono::steady_clock::duration odomPubPeriod{0};
 
@@ -179,6 +182,9 @@ class gz::sim::systems::MecanumDrivePrivate
 MecanumDrive::MecanumDrive() : dataPtr(std::make_unique<MecanumDrivePrivate>())
 {
 }
+
+//////////////////////////////////////////////////
+MecanumDrive::~MecanumDrive() = default;
 
 //////////////////////////////////////////////////
 void MecanumDrive::Configure(const Entity &_entity,
@@ -240,41 +246,113 @@ void MecanumDrive::Configure(const Entity &_entity,
   this->dataPtr->limiterAng = std::make_unique<gz::math::SpeedLimiter>();
 
   // Parse speed limiter parameters.
+
+  // Min Velocity
   if (_sdf->HasElement("min_velocity"))
   {
-    double minVel = _sdf->Get<double>("min_velocity");
+    const double minVel = _sdf->Get<double>("min_velocity");
     this->dataPtr->limiterLin->SetMinVelocity(minVel);
     this->dataPtr->limiterAng->SetMinVelocity(minVel);
   }
+  if (_sdf->HasElement("min_linear_velocity"))
+  {
+    const double minLinVel = _sdf->Get<double>("min_linear_velocity");
+    this->dataPtr->limiterLin->SetMinVelocity(minLinVel);
+  }
+  if (_sdf->HasElement("min_angular_velocity"))
+  {
+    const double minAngVel = _sdf->Get<double>("min_angular_velocity");
+    this->dataPtr->limiterAng->SetMinVelocity(minAngVel);
+  }
+
+  // Max Velocity
   if (_sdf->HasElement("max_velocity"))
   {
-    double maxVel = _sdf->Get<double>("max_velocity");
+    const double maxVel = _sdf->Get<double>("max_velocity");
     this->dataPtr->limiterLin->SetMaxVelocity(maxVel);
     this->dataPtr->limiterAng->SetMaxVelocity(maxVel);
   }
+  if (_sdf->HasElement("max_linear_velocity"))
+  {
+    const double maxLinVel = _sdf->Get<double>("max_linear_velocity");
+    this->dataPtr->limiterLin->SetMaxVelocity(maxLinVel);
+  }
+  if (_sdf->HasElement("max_angular_velocity"))
+  {
+    const double maxAngVel = _sdf->Get<double>("max_angular_velocity");
+    this->dataPtr->limiterAng->SetMaxVelocity(maxAngVel);
+  }
+
+  // Min Acceleration
   if (_sdf->HasElement("min_acceleration"))
   {
-    double minAccel = _sdf->Get<double>("min_acceleration");
+    const double minAccel = _sdf->Get<double>("min_acceleration");
     this->dataPtr->limiterLin->SetMinAcceleration(minAccel);
     this->dataPtr->limiterAng->SetMinAcceleration(minAccel);
   }
+  if (_sdf->HasElement("min_linear_acceleration"))
+  {
+    const double minLinAccel = _sdf->Get<double>("min_linear_acceleration");
+    this->dataPtr->limiterLin->SetMinAcceleration(minLinAccel);
+  }
+  if (_sdf->HasElement("min_angular_acceleration"))
+  {
+    const double minAngAccel = _sdf->Get<double>("min_angular_acceleration");
+    this->dataPtr->limiterAng->SetMinAcceleration(minAngAccel);
+  }
+
+  // Max Acceleration
   if (_sdf->HasElement("max_acceleration"))
   {
-    double maxAccel = _sdf->Get<double>("max_acceleration");
+    const double maxAccel = _sdf->Get<double>("max_acceleration");
     this->dataPtr->limiterLin->SetMaxAcceleration(maxAccel);
     this->dataPtr->limiterAng->SetMaxAcceleration(maxAccel);
   }
+  if (_sdf->HasElement("max_linear_acceleration"))
+  {
+    const double maxLinAccel = _sdf->Get<double>("max_linear_acceleration");
+    this->dataPtr->limiterLin->SetMaxAcceleration(maxLinAccel);
+  }
+  if (_sdf->HasElement("max_angular_acceleration"))
+  {
+    const double maxAngAccel = _sdf->Get<double>("max_angular_acceleration");
+    this->dataPtr->limiterAng->SetMaxAcceleration(maxAngAccel);
+  }
+
+  // Min Jerk
   if (_sdf->HasElement("min_jerk"))
   {
-    double minJerk = _sdf->Get<double>("min_jerk");
+    const double minJerk = _sdf->Get<double>("min_jerk");
     this->dataPtr->limiterLin->SetMinJerk(minJerk);
     this->dataPtr->limiterAng->SetMinJerk(minJerk);
   }
+  if (_sdf->HasElement("min_linear_jerk"))
+  {
+    const double minLinJerk = _sdf->Get<double>("min_linear_jerk");
+    this->dataPtr->limiterLin->SetMinJerk(minLinJerk);
+  }
+  if (_sdf->HasElement("min_angular_jerk"))
+  {
+    const double minAngJerk = _sdf->Get<double>("min_angular_jerk");
+    this->dataPtr->limiterAng->SetMinJerk(minAngJerk);
+  }
+
+  // Max Jerk
   if (_sdf->HasElement("max_jerk"))
   {
-    double maxJerk = _sdf->Get<double>("max_jerk");
+    const double maxJerk = _sdf->Get<double>("max_jerk");
     this->dataPtr->limiterLin->SetMaxJerk(maxJerk);
     this->dataPtr->limiterAng->SetMaxJerk(maxJerk);
+  }
+  if (_sdf->HasElement("max_linear_jerk"))
+  {
+    const double maxLinJerk = _sdf->Get<double>("max_linear_jerk");
+    this->dataPtr->limiterLin->SetMaxJerk(maxLinJerk);
+  }
+  if (_sdf->HasElement("max_angular_jerk"))
+  {
+    const double maxAngJerk = _sdf->Get<double>("max_angular_jerk");
+    this->dataPtr->limiterAng->SetMaxJerk(maxAngJerk);
   }
 
   double odomFreq = _sdf->Get<double>("odom_publish_frequency", 50).first;
@@ -291,48 +369,82 @@ void MecanumDrive::Configure(const Entity &_entity,
       this->dataPtr->wheelRadius,
       this->dataPtr->wheelRadius);
 
+  // Generate namespace
+  const std::string ns = scopedNamespace(_ecm, this->dataPtr->model.Entity());
+  const std::string defaultPrefix = "/model/" + this->dataPtr->model.Name(_ecm);
+
   // Subscribe to commands
-  std::vector<std::string> topics;
-  if (_sdf->HasElement("topic"))
+  auto &resolvedTopicNames = this->dataPtr->resolvedTopicNames;
+  TopicNameOptions cmdVelTopicOptions;
+  cmdVelTopicOptions.sdfElementName = "topic";
+  cmdVelTopicOptions.topicNamespace = ns;
+  cmdVelTopicOptions.defaultTopicPrefix = defaultPrefix;
+  cmdVelTopicOptions.defaultTopicSuffix = "cmd_vel";
+  resolvedTopicNames.cmdVelTopic = resolvedTopicName(_sdf, cmdVelTopicOptions);
+  if (resolvedTopicNames.cmdVelTopic.empty())
   {
-    topics.push_back(_sdf->Get<std::string>("topic"));
+    gzerr << "MecanumDrive failed to find a valid topic name for "
+          << "twist messages. Check the <topic> and the namespace attribute "
+          << "in the SDF." << std::endl;
+    return;
   }
-  topics.push_back("/model/" + this->dataPtr->model.Name(_ecm) + "/cmd_vel");
-  auto topic = validTopic(topics);
-
-  this->dataPtr->node.Subscribe(topic, &MecanumDrivePrivate::OnCmdVel,
-      this->dataPtr.get());
-
-  std::vector<std::string> odomTopics;
-  if (_sdf->HasElement("odom_topic"))
+  else
   {
-    odomTopics.push_back(_sdf->Get<std::string>("odom_topic"));
+    gzmsg << "MecanumDrive subscribing to twist messages on ["
+          << resolvedTopicNames.cmdVelTopic << "]" << std::endl;
+    this->dataPtr->node.Subscribe(resolvedTopicNames.cmdVelTopic,
+      &MecanumDrivePrivate::OnCmdVel, this->dataPtr.get());
   }
-  odomTopics.push_back("/model/" + this->dataPtr->model.Name(_ecm) +
-      "/odometry");
-  auto odomTopic = validTopic(odomTopics);
 
-  this->dataPtr->odomPub = this->dataPtr->node.Advertise<msgs::Odometry>(
-      odomTopic);
+  // Publish odometry
+  TopicNameOptions odomTopicOptions;
+  odomTopicOptions.sdfElementName = "odom_topic";
+  odomTopicOptions.topicNamespace = ns;
+  odomTopicOptions.defaultTopicPrefix = defaultPrefix;
+  odomTopicOptions.defaultTopicSuffix = "odometry";
+  resolvedTopicNames.odomTopic = resolvedTopicName(_sdf, odomTopicOptions);
+  if (resolvedTopicNames.odomTopic.empty())
+  {
+    gzerr << "MecanumDrive failed to find a valid topic name for "
+          << "odometry messages. Check the <odom_topic> and the namespace "
+          << "attribute in the SDF." << std::endl;
+    return;
+  }
+  else
+  {
+    gzmsg << "MecanumDrive publishing odometry messages on ["
+          << resolvedTopicNames.odomTopic << "]" << std::endl;
+    this->dataPtr->odomPub = this->dataPtr->node.Advertise<msgs::Odometry>(
+      resolvedTopicNames.odomTopic);
+  }
 
-  std::string tfTopic{"/model/" + this->dataPtr->model.Name(_ecm) +
-    "/tf"};
-  if (_sdf->HasElement("tf_topic"))
-    tfTopic = _sdf->Get<std::string>("tf_topic");
-  this->dataPtr->tfPub = this->dataPtr->node.Advertise<msgs::Pose_V>(
-      tfTopic);
+  // Publish tf
+  TopicNameOptions tfTopicOptions;
+  tfTopicOptions.sdfElementName = "tf_topic";
+  tfTopicOptions.topicNamespace = ns;
+  tfTopicOptions.defaultTopicPrefix = defaultPrefix;
+  tfTopicOptions.defaultTopicSuffix = "tf";
+  resolvedTopicNames.tfTopic = resolvedTopicName(_sdf, tfTopicOptions);
+  if (resolvedTopicNames.tfTopic.empty())
+  {
+    gzerr << "MecanumDrive failed to find a valid topic name for "
+          << "tf messages. Check the <tf_topic> and the namespace attribute"
+          << "in the SDF." << std::endl;
+    return;
+  }
+  else
+  {
+    gzmsg << "MecanumDrive publishing tf messages on ["
+          << resolvedTopicNames.tfTopic << "]" << std::endl;
+    this->dataPtr->tfPub = this->dataPtr->node.Advertise<msgs::Pose_V>(
+      resolvedTopicNames.tfTopic);
+  }
 
   if (_sdf->HasElement("frame_id"))
     this->dataPtr->sdfFrameId = _sdf->Get<std::string>("frame_id");
 
   if (_sdf->HasElement("child_frame_id"))
     this->dataPtr->sdfChildFrameId = _sdf->Get<std::string>("child_frame_id");
-
-  gzmsg << "MecanumDrive publishing odom messages on [" << odomTopic << "]"
-         << std::endl;
-
-  gzmsg << "MecanumDrive subscribing to twist messages on [" << topic << "]"
-         << std::endl;
 }
 
 //////////////////////////////////////////////////
@@ -509,6 +621,12 @@ void MecanumDrive::PostUpdate(const UpdateInfo &_info,
 
   this->dataPtr->UpdateVelocity(_info, _ecm);
   this->dataPtr->UpdateOdometry(_info, _ecm);
+}
+
+//////////////////////////////////////////////////
+MecanumDrive::TopicNames MecanumDrive::ResolvedTopicNames() const
+{
+  return this->dataPtr->resolvedTopicNames;
 }
 
 //////////////////////////////////////////////////

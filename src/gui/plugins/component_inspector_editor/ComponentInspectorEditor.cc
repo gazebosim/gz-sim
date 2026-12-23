@@ -22,6 +22,8 @@
 #include <vector>
 
 #include <QColorDialog>
+#include <QQmlContext>
+#include <QUrl>
 #include <gz/common/Console.hh>
 #include <gz/common/MeshManager.hh>
 #include <gz/common/Profiler.hh>
@@ -551,7 +553,7 @@ void ComponentInspectorEditor::Update(const UpdateInfo &_info,
 
       // Get available links for the model.
       this->dataPtr->modelLinks.clear();
-      _ecm.EachNoCache<
+      _ecm.Each<
         components::Name,
         components::Link,
         components::ParentEntity>([&](const gz::sim::Entity &,

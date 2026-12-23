@@ -17,7 +17,7 @@
 #include <cmath>
 #include <string>
 
-#include <Eigen/Eigen>
+#include <Eigen/Core>
 
 #include <gz/msgs/vector3d.pb.h>
 #include <gz/msgs/Utility.hh>
@@ -103,51 +103,68 @@ class gz::sim::systems::HydrodynamicsPrivateData
   /// \brief Link entity
   public: Entity linkEntity;
 
+  /// \brief World entity, whose Environment component holds the current table
+  public: Entity world {kNullEntity};
+
   /// \brief Ocean current callback
   public: void UpdateCurrent(const msgs::Vector3d &_msg);
 
   /////////////////////////////////////////////////
-  /// \brief Set the current table
+  /// \brief Sync the current table with the world's environmental data.
+  /// The world's Environment component is read whenever it is present, not
+  /// only while the world entity is new, so a vehicle spawned after the
+  /// first iteration sees the data, and a reload (a new data set on the
+  /// component) rebuilds the lookup sessions.
   /// \param[in] _ecm - The Entity Component Manager
   /// \param[in] _currTime - The current time
   public: void SetWaterCurrentTable(
     const EntityComponentManager &_ecm,
     const std::chrono::steady_clock::duration &_currTime)
   {
-    _ecm.EachNew<components::Environment>([&](const Entity &/*_entity*/,
-      const components::Environment *_environment) -> bool
+    const auto *environment =
+      _ecm.Component<components::Environment>(this->world);
+    if (nullptr == environment)
     {
-      this->gridField = _environment->Data();
+      // No data yet, or not any more: nothing to look up.
+      this->gridField.reset();
+      for (auto &s : this->session)
+        s.reset();
+      return;
+    }
 
-      for (std::size_t i = 0; i < 3; i++)
+    // Same data set as last time: the sessions are already built.
+    if (environment->Data() == this->gridField)
+      return;
+
+    this->gridField = environment->Data();
+    for (std::size_t i = 0; i < 3; i++)
+    {
+      this->session[i].reset();
+      if (this->axisComponents[i].empty())
+        continue;
+
+      if (!this->gridField->frame.Has(this->axisComponents[i]))
       {
-        if (!this->axisComponents[i].empty())
-        {
-          if (!this->gridField->frame.Has(this->axisComponents[i]))
-          {
-            gzwarn << "Environmental sensor could not find field "
-              << this->axisComponents[i] << "\n";
-            continue;
-          }
-
-          this->session[i] =
-            this->gridField->frame[this->axisComponents[i]].CreateSession();
-          if (!this->gridField->staticTime)
-          {
-            this->session[i] =
-              this->gridField->frame[this->axisComponents[i]].StepTo(
-                *this->session[i],
-                std::chrono::duration<double>(_currTime).count());
-          }
-
-          if(!this->session[i].has_value())
-          {
-            gzerr << "Exceeded time stamp." << std::endl;
-          }
-        }
+        gzwarn << "Hydrodynamics could not find field "
+          << this->axisComponents[i] << " in the environmental data\n";
+        continue;
       }
-      return true;
-    });
+
+      this->session[i] =
+        this->gridField->frame[this->axisComponents[i]].CreateSession();
+      if (!this->gridField->staticTime)
+      {
+        this->session[i] =
+          this->gridField->frame[this->axisComponents[i]].StepTo(
+            *this->session[i],
+            std::chrono::duration<double>(_currTime).count());
+      }
+
+      if (!this->session[i].has_value())
+      {
+        gzerr << "Exceeded time stamp." << std::endl;
+      }
+    }
   }
 
   /////////////////////////////////////////////////
@@ -172,6 +189,11 @@ class gz::sim::systems::HydrodynamicsPrivateData
 
     for (std::size_t i = 0; i < 3; i++)
     {
+      // No session: no lookup tag for this axis, or its column is not in
+      // the data (already warned about when the data was read).
+      if (!this->session[i].has_value())
+        continue;
+
       if (!this->axisComponents[i].empty())
       {
         if (!this->gridField->staticTime)
@@ -370,6 +392,7 @@ void Hydrodynamics::Configure(
     this->dataPtr->disableAddedMass, false);
   // Create model object, to access convenient functions
   auto model = gz::sim::Model(_entity);
+  this->dataPtr->world = worldEntity(_entity, _ecm);
 
   std::string ns {""};
   std::string currentTopic {"/ocean_current"};
@@ -398,6 +421,12 @@ void Hydrodynamics::Configure(
     gzerr << "Link name" << linkName << "does not exist";
     return;
   }
+
+  // The link's components this system reads. The world pose comes first:
+  // the fluid added mass below can only be read once it exists.
+  AddWorldPose(this->dataPtr->linkEntity, _ecm);
+  AddAngularVelocityComponent(this->dataPtr->linkEntity, _ecm);
+  AddWorldLinearVelocity(this->dataPtr->linkEntity, _ecm);
 
   // Cache the fluid added mass matrix if present on this link.
   // This is used for the Coriolis current-velocity correction.
@@ -469,11 +498,6 @@ void Hydrodynamics::Configure(
     this->dataPtr->axisComponents[2] =
       _sdf->Get<std::string>("lookup_current_z");
   }
-
-
-  AddWorldPose(this->dataPtr->linkEntity, _ecm);
-  AddAngularVelocityComponent(this->dataPtr->linkEntity, _ecm);
-  AddWorldLinearVelocity(this->dataPtr->linkEntity, _ecm);
 }
 
 /////////////////////////////////////////////////
@@ -481,6 +505,11 @@ void Hydrodynamics::PreUpdate(
       const gz::sim::UpdateInfo &_info,
       gz::sim::EntityComponentManager &_ecm)
 {
+  if (this->dataPtr->useCurrentTable)
+  {
+    this->dataPtr->SetWaterCurrentTable(_ecm, _info.simTime);
+  }
+
   if (_info.paused)
     return;
 
@@ -508,22 +537,22 @@ void Hydrodynamics::PreUpdate(
     return;
   }
 
-  // Get current vector
+  // Get current vector: what the topic (or <default_current>) says, plus
+  // the table loaded from environmental data, at the link, if there is one.
   math::Vector3d currentVector(0, 0, 0);
+  {
+    std::lock_guard lock(this->dataPtr->mtx);
+    currentVector = this->dataPtr->currentVector;
+  }
 
   if (this->dataPtr->useCurrentTable)
   {
     auto position = baseLink.WorldInertialPose(_ecm);
     if (position.has_value())
     {
-      currentVector = this->dataPtr->GetWaterCurrentFromEnvironment(
+      currentVector += this->dataPtr->GetWaterCurrentFromEnvironment(
         _ecm, _info.simTime, position.value().Pos());
     }
-  }
-  else
-  {
-    std::lock_guard lock(this->dataPtr->mtx);
-    currentVector = this->dataPtr->currentVector;
   }
   // Transform state to local frame
   auto pose = baseLink.WorldPose(_ecm);
@@ -572,10 +601,16 @@ void Hydrodynamics::PreUpdate(
   // diagonal terms here. Have yet to add the cross terms here. Also note, since
   // $M_a(0,0) = \dot X_u $ , $M_a(1,1) = \dot Y_v $ and so forth, we simply
   // load the stability derivatives from $M_a$.
-  if (!this->dataPtr->disableCoriolis)
+  //
+  // A link with <fluid_added_mass> gets these terms from the physics engine,
+  // so the plugin's own would count them twice.
+  if (!this->dataPtr->disableCoriolis && !this->dataPtr->hasFluidAddedMass)
   {
+    // kTotalWrench gathers the left hand side of Fossen's equation,
+    // M_A * dv/dt + C_A(v) * v + D(v) * v, and is applied negated below,
+    // so C_A * v enters it with a plus sign like the other two terms.
     Cmat = hydro::buildCoriolisMatrix(this->dataPtr->Ma, state);
-    const Eigen::Matrix<double, 6, 1> kCmatVec = - Cmat * state;
+    const Eigen::Matrix<double, 6, 1> kCmatVec = Cmat * state;
     kTotalWrench += kCmatVec;
   }
 
@@ -632,17 +667,6 @@ void Hydrodynamics::PreUpdate(
 }
 
 /////////////////////////////////////////////////
-void Hydrodynamics::PostUpdate(
-      const gz::sim::UpdateInfo &_info,
-      const gz::sim::EntityComponentManager &_ecm)
-{
-  if (this->dataPtr->useCurrentTable)
-  {
-    this->dataPtr->SetWaterCurrentTable(_ecm, _info.simTime);
-  }
-}
-
-/////////////////////////////////////////////////
 void Hydrodynamics::Reset(
       const gz::sim::UpdateInfo &,
       gz::sim::EntityComponentManager &)
@@ -655,7 +679,6 @@ GZ_ADD_PLUGIN(
   Hydrodynamics, System,
   Hydrodynamics::ISystemConfigure,
   Hydrodynamics::ISystemPreUpdate,
-  Hydrodynamics::ISystemPostUpdate,
   Hydrodynamics::ISystemReset
 )
 
