@@ -27,10 +27,36 @@ Item {
       text: "Move To"
       onTriggered: context.OnRequest("move_to", context.entity)
     }
+<<<<<<< HEAD
     MenuItem {
       id: followMenu
       text: "Follow"
       onTriggered: context.OnRequest("follow", context.entity)
+=======
+    Menu {
+      id: followOptionsSubmenu
+      title: "Follow Options"
+      MenuItem {
+        id: followMenu
+        text: "Follow"
+        onTriggered: context.OnRequest("follow", context.entity)
+      }
+      MenuItem {
+        id: followFreeLookMenu
+        text: "Free Look"
+        onTriggered: context.OnRequest("free_look", context.entity)
+      }
+      MenuItem {
+        id: followLookAtMenu
+        text: "Look At"
+        onTriggered: context.OnRequest("look_at", context.entity)
+      }
+    }
+    MenuItem {
+      id: trackMenu
+      text: "Track"
+      onTriggered: context.OnRequest("track", context.entity)
+>>>>>>> 6ebbead (Fix EntityContextMenu submenus (#4402))
     }
     MenuItem {
       id: removeMenu
@@ -49,19 +75,9 @@ Item {
       // string is sent
       onTriggered: context.OnRequest("paste", "")
     }
-    //   // cascading submenu only works in Qt 5.10+ on focal
-    //   Menu {
-    //     id: viewSubmenu
-    //     title: "View"
-    //     MenuItem {
-    //       id: viewCollisionsMenu
-    //       text: "Collisions"
-    //       onTriggered: context.OnRequest("view_collisions", context.entity)
-    //     }
-    //   }
-    // workaround for getting submenu's to work on bionic (< Qt 5.10)
-    MenuItem {
+    Menu {
       id: viewSubmenu
+<<<<<<< HEAD
       text: "View >"
       MouseArea {
         id: viewSubMouseArea
@@ -136,6 +152,47 @@ Item {
   function open(_entity, _type, _x, _y) {
     menu.x = _x
     menu.y = _y
+=======
+      title: "View"
+      MenuItem {
+        id: viewCOMMenu
+        text: "Center of Mass"
+        onTriggered: context.OnRequest("view_com", context.entity)
+      }
+      MenuItem {
+        id: viewCollisionsMenu
+        text: "Collisions"
+        onTriggered: context.OnRequest("view_collisions", context.entity)
+      }
+      MenuItem {
+        id: viewInertiaMenu
+        text: "Inertia"
+        onTriggered: context.OnRequest("view_inertia", context.entity)
+      }
+      MenuItem {
+        id: viewJointsMenu
+        text: "Joints"
+        onTriggered: context.OnRequest("view_joints", context.entity)
+      }
+      MenuItem {
+        id: viewFramesMenu
+        text: "Frames"
+        onTriggered: context.OnRequest("view_frames", context.entity)
+      }
+      MenuItem {
+        id: viewTransparentMenu
+        text: "Transparent"
+        onTriggered: context.OnRequest("view_transparent", context.entity)
+      }
+      MenuItem {
+        id: viewWireframesMenu
+        text: "Wireframe"
+        onTriggered: context.OnRequest("view_wireframes", context.entity)
+      }
+    }
+  }
+  function open(_entity, _type) {
+>>>>>>> 6ebbead (Fix EntityContextMenu submenus (#4402))
     context.entity = _entity
     context.type = _type
     moveToMenu.enabled = false
