@@ -39,33 +39,27 @@ using namespace gz;
 using namespace sim;
 using namespace std::chrono_literals;
 
-/// \brief Get the current pose of a model, or of one of its links. The server
-/// must be stopped.
-/// \param[in] _server Simulation server.
+/// \brief Get the current pose of a model, or of one of its links.
+/// \param[in] _ecm Entity component manager.
 /// \param[in] _modelName Model name.
 /// \param[in] _linkName Link name. Leave empty to get the pose of the model.
 /// \return Pose of the model or link.
-math::Pose3d currentPose(Server &_server, const std::string &_modelName,
-    const std::string &_linkName = "")
+math::Pose3d currentPose(const EntityComponentManager &_ecm,
+    const std::string &_modelName, const std::string &_linkName = "")
 {
-  auto ecm = _server.EcmScope();
-  EXPECT_TRUE(ecm.Valid());
-  if (!ecm.Valid())
-    return math::Pose3d::Zero;
-
-  auto id = ecm->EntityByComponents(
+  auto id = _ecm.EntityByComponents(
     components::Model(),
     components::Name(_modelName));
   if (!_linkName.empty())
   {
-    auto links = ecm->ChildrenByComponents(id,
+    auto links = _ecm.ChildrenByComponents(id,
       components::Link(),
       components::Name(_linkName));
     id = links.empty() ? kNullEntity : links.front();
   }
   EXPECT_NE(kNullEntity, id);
 
-  auto poseComp = ecm->Component<components::Pose>(id);
+  auto poseComp = _ecm.Component<components::Pose>(id);
   EXPECT_NE(nullptr, poseComp);
   return poseComp ? poseComp->Data() : math::Pose3d::Zero;
 }
@@ -89,11 +83,18 @@ class VelocityControlTest
 
     // Run server and check that vehicle didn't move
     server.Run(true, 1, false);
-    const math::Pose3d initialPose = currentPose(server, "vehicle_blue");
+    math::Pose3d initialPose;
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      initialPose = currentPose(*ecm, "vehicle_blue");
+    }
     for (unsigned int i = 1; i < 1000; ++i)
     {
       server.Run(true, 1, false);
-      EXPECT_EQ(initialPose, currentPose(server, "vehicle_blue")) << i;
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      EXPECT_EQ(initialPose, currentPose(*ecm, "vehicle_blue")) << i;
     }
 
     // Publish command and check that vehicle moved
@@ -118,13 +119,20 @@ class VelocityControlTest
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     server.Run(true, 1, false);
-    math::Pose3d prevPose = currentPose(server, "vehicle_blue");
+    math::Pose3d prevPose;
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      prevPose = currentPose(*ecm, "vehicle_blue");
+    }
 
     // verify that the vehicle is moving in +x and rotating towards +y
     for (unsigned int i = 1001; i < 4000; ++i)
     {
       server.Run(true, 1, false);
-      const math::Pose3d pose = currentPose(server, "vehicle_blue");
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      const math::Pose3d pose = currentPose(*ecm, "vehicle_blue");
       EXPECT_GT(pose.Pos().X(), prevPose.Pos().X()) << i;
       EXPECT_GT(pose.Pos().Y(), prevPose.Pos().Y()) << i;
       EXPECT_NEAR(pose.Pos().Z(), prevPose.Pos().Z(), 1e-5);
@@ -157,15 +165,22 @@ class VelocityControlTest
 
     // Run server and check that vehicle didn't move
     server.Run(true, 1, false);
-    const math::Pose3d initialModelPose = currentPose(server, _modelName);
-    const math::Pose3d initialLinkPose =
-        currentPose(server, _modelName, "caster");
+    math::Pose3d initialModelPose;
+    math::Pose3d initialLinkPose;
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      initialModelPose = currentPose(*ecm, _modelName);
+      initialLinkPose = currentPose(*ecm, _modelName, "caster");
+    }
     for (unsigned int i = 1; i < 1000; ++i)
     {
       server.Run(true, 1, false);
-      EXPECT_EQ(initialModelPose, currentPose(server, _modelName)) << i;
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      EXPECT_EQ(initialModelPose, currentPose(*ecm, _modelName)) << i;
       EXPECT_EQ(initialLinkPose,
-          currentPose(server, _modelName, "caster")) << i;
+          currentPose(*ecm, _modelName, "caster")) << i;
     }
 
     // Publish command and check that link moved
@@ -186,17 +201,24 @@ class VelocityControlTest
     std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
     server.Run(true, 1, false);
-    math::Pose3d prevLinkPose = currentPose(server, _modelName, "caster");
+    math::Pose3d prevLinkPose;
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      prevLinkPose = currentPose(*ecm, _modelName, "caster");
+    }
 
     for (unsigned int i = 1001; i < 4000; ++i)
     {
       server.Run(true, 1, false);
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
 
       // verify that the model is stationary
-      EXPECT_EQ(initialModelPose, currentPose(server, _modelName)) << i;
+      EXPECT_EQ(initialModelPose, currentPose(*ecm, _modelName)) << i;
 
       // verify that the link is moving in +x and rotating about its origin
-      const math::Pose3d linkPose = currentPose(server, _modelName, "caster");
+      const math::Pose3d linkPose = currentPose(*ecm, _modelName, "caster");
       EXPECT_GT(linkPose.Pos().X(), prevLinkPose.Pos().X()) << i;
       EXPECT_NEAR(linkPose.Pos().Y(), prevLinkPose.Pos().Y(), 1e-5);
       EXPECT_NEAR(linkPose.Pos().Z(), prevLinkPose.Pos().Z(), 1e-5);
