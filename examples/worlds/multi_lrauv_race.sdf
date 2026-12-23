@@ -59,7 +59,7 @@
 
     <include>
       <pose>0 0 1 0 0 1.57</pose>
-      <uri>https://fuel.gazebosim.org/1.0/accurrent/models/MBARI Tethys LRAUV</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/MBARI Tethys LRAUV v2</uri>
 
       <!-- Joint controllers -->
       <plugin
@@ -157,7 +157,7 @@
 
     <include>
       <pose>5 0 1 0 0 1.57</pose>
-      <uri>https://fuel.gazebosim.org/1.0/accurrent/models/MBARI Tethys LRAUV</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/MBARI Tethys LRAUV v2</uri>
       <name>triton</name>
 
       <!-- Joint controllers -->
@@ -256,7 +256,7 @@
 
     <include>
       <pose>-5 0 1 0 0 1.57</pose>
-      <uri>https://fuel.gazebosim.org/1.0/accurrent/models/MBARI Tethys LRAUV</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/MBARI Tethys LRAUV v2</uri>
       <name>daphne</name>
 
       <!-- Joint controllers -->

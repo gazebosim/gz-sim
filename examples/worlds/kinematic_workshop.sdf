@@ -14,8 +14,8 @@
   - A TimelinePublisher plays the show, then puts the blocks and the carousel
     cargo back, every 30 seconds.
 
-  The models come from the kinematic_workshop collection on Fuel and are
-  downloaded on the first run:
+  The models are PBR versions of the kinematic_workshop collection, published
+  on the jrivero Fuel account, and are downloaded on the first run:
   https://app.gazebosim.org/caguero/fuel/collections/kinematic_workshop
 
   How to read this file:
@@ -217,7 +217,7 @@
       the load on the hand.
     -->
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_arm</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_arm</uri>
       <name>arm</name>
       <pose>0 0 0 0 0 0</pose>
       <!--
@@ -260,7 +260,7 @@
       objects on it are dynamic and ride along by friction alone.
     -->
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_carousel</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_carousel</uri>
       <name>carousel</name>
       <pose>-4.2 2.6 0.08 0 0 0</pose>
       <!--
@@ -280,7 +280,7 @@
       panel in the GUI to fly it yourself.
     -->
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_ferry</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_ferry</uri>
       <name>ferry</name>
       <pose>-3.4744 1.539 1.6 0 0 -1.9878</pose>
       <!--
@@ -299,266 +299,266 @@
 
     <!-- Tower of dynamic blocks -->
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_00</name>
       <pose>1.35 -0.1 0.03 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_01</name>
       <pose>1.35 0 0.03 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_02</name>
       <pose>1.35 0.1 0.03 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_03</name>
       <pose>1.25 0 0.09 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_04</name>
       <pose>1.35 0 0.09 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_05</name>
       <pose>1.45 0 0.09 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_06</name>
       <pose>1.35 -0.1 0.15 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_07</name>
       <pose>1.35 0 0.15 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_08</name>
       <pose>1.35 0.1 0.15 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_09</name>
       <pose>1.25 0 0.21 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_10</name>
       <pose>1.35 0 0.21 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_11</name>
       <pose>1.45 0 0.21 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_12</name>
       <pose>1.35 -0.1 0.27 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_13</name>
       <pose>1.35 0 0.27 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_14</name>
       <pose>1.35 0.1 0.27 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_15</name>
       <pose>1.25 0 0.33 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_16</name>
       <pose>1.35 0 0.33 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_17</name>
       <pose>1.45 0 0.33 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_18</name>
       <pose>1.35 -0.1 0.39 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_19</name>
       <pose>1.35 0 0.39 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_20</name>
       <pose>1.35 0.1 0.39 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_21</name>
       <pose>1.25 0 0.45 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_22</name>
       <pose>1.35 0 0.45 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_23</name>
       <pose>1.45 0 0.45 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_24</name>
       <pose>1.35 -0.1 0.51 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_25</name>
       <pose>1.35 0 0.51 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_26</name>
       <pose>1.35 0.1 0.51 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_27</name>
       <pose>1.25 0 0.57 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_28</name>
       <pose>1.35 0 0.57 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_29</name>
       <pose>1.45 0 0.57 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_30</name>
       <pose>1.35 -0.1 0.63 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_31</name>
       <pose>1.35 0 0.63 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_blue</uri>
       <name>block_32</name>
       <pose>1.35 0.1 0.63 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_33</name>
       <pose>1.25 0 0.69 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_34</name>
       <pose>1.35 0 0.69 0 0 1.5708</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_block_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_block_light</uri>
       <name>block_35</name>
       <pose>1.45 0 0.69 0 0 1.5708</pose>
     </include>
 
     <!-- Dynamic cargo on the carousel -->
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_00</name>
       <pose>-3.52 2.6 0.24 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_light</uri>
       <name>crate_01</name>
       <pose>-3.52 2.6 0.48 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_02</name>
       <pose>-3.52 2.6 0.72 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_10</name>
       <pose>-4.54 3.1889 0.24 0 0 2.0944</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_light</uri>
       <name>crate_11</name>
       <pose>-4.54 3.1889 0.48 0 0 2.0944</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_12</name>
       <pose>-4.54 3.1889 0.72 0 0 2.0944</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_20</name>
       <pose>-4.54 2.0111 0.24 0 0 4.1888</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_light</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_light</uri>
       <name>crate_21</name>
       <pose>-4.54 2.0111 0.48 0 0 4.1888</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_blue</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_blue</uri>
       <name>crate_22</name>
       <pose>-4.54 2.0111 0.72 0 0 4.1888</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_can</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_can</uri>
       <name>can_0</name>
       <pose>-3.89 3.1369 0.3 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_can</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_can</uri>
       <name>can_1</name>
       <pose>-4.82 2.6 0.3 0 0 0.0000</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_can</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_can</uri>
       <name>can_2</name>
       <pose>-3.89 2.0631 0.3 0 0 0.0000</pose>
     </include>
 
     <!-- Dynamic cargo on the ferry -->
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_large</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_large</uri>
       <name>ferry_crate_0</name>
       <pose>-3.236 1.7068 1.77 0 0 -1.9878</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_medium</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_medium</uri>
       <name>ferry_crate_1</name>
       <pose>-3.6671 1.3509 1.745 0 0 -1.6878</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_crate_small</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_crate_small</uri>
       <name>ferry_crate_2</name>
       <pose>-3.236 1.7068 2.02 0 0 -1.5878</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_ball</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_ball</uri>
       <name>ferry_ball</name>
       <pose>-3.3673 1.1635 1.72 0 0 -1.9878</pose>
     </include>
@@ -640,12 +640,12 @@
     </model>
 
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_arena_wall</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_arena_wall</uri>
       <name>arena_wall</name>
       <pose>0 0 0 0 0 0</pose>
     </include>
     <include>
-      <uri>https://fuel.gazebosim.org/1.0/caguero/models/kinematic_workshop_carousel_wall</uri>
+      <uri>https://fuel.gazebosim.org/1.0/jrivero/models/kinematic_workshop_carousel_wall</uri>
       <name>carousel_wall</name>
       <pose>-4.2 2.6 0 0 0 0</pose>
     </include>
