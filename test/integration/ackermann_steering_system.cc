@@ -52,22 +52,17 @@ using namespace gz;
 using namespace sim;
 using namespace std::chrono_literals;
 
-/// \brief Get the current pose of the vehicle. The server must be stopped.
-/// \param[in] _server Simulation server.
+/// \brief Get the current pose of the vehicle.
+/// \param[in] _ecm Entity component manager.
 /// \return Pose of the model named "vehicle".
-math::Pose3d vehiclePose(Server &_server)
+math::Pose3d vehiclePose(const EntityComponentManager &_ecm)
 {
-  auto ecm = _server.EcmScope();
-  EXPECT_TRUE(ecm.Valid());
-  if (!ecm.Valid())
-    return math::Pose3d::Zero;
-
-  auto id = ecm->EntityByComponents(
+  auto id = _ecm.EntityByComponents(
     components::Model(),
     components::Name("vehicle"));
   EXPECT_NE(kNullEntity, id);
 
-  auto poseComp = ecm->Component<components::Pose>(id);
+  auto poseComp = _ecm.Component<components::Pose>(id);
   EXPECT_NE(nullptr, poseComp);
   return poseComp ? poseComp->Data() : math::Pose3d::Zero;
 }
@@ -99,9 +94,19 @@ class AckermannSteeringTest
 
     // Run server and check that vehicle didn't move
     server.Run(true, 1, false);
-    const math::Pose3d initialPose = vehiclePose(server);
-    server.Run(true, 999, false);
-    EXPECT_EQ(initialPose, vehiclePose(server));
+    math::Pose3d initialPose;
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      initialPose = vehiclePose(*ecm);
+    }
+    for (unsigned int i = 1; i < 1000; ++i)
+    {
+      server.Run(true, 1, false);
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      EXPECT_EQ(initialPose, vehiclePose(*ecm)) << i;
+    }
 
     // Get odometry messages
     double period{1.0 / 50.0};
@@ -144,10 +149,20 @@ class AckermannSteeringTest
 
     // Stop near the first odometry message to compare it with the model pose.
     server.Run(true, 21, false);
-    const math::Pose3d firstOdomModelPose = vehiclePose(server);
+    math::Pose3d firstOdomModelPose;
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      firstOdomModelPose = vehiclePose(*ecm);
+    }
 
     server.Run(true, 2979, false);
-    const math::Pose3d finalPose = vehiclePose(server);
+    math::Pose3d finalPose;
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      finalPose = vehiclePose(*ecm);
+    }
 
     int sleep = 0;
     int maxSleep = 30;
@@ -237,9 +252,19 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SkidPublishCmd))
 
   // Run server and check that vehicle didn't move
   server.Run(true, 1, false);
-  const math::Pose3d initialPose = vehiclePose(server);
-  server.Run(true, 999, false);
-  EXPECT_EQ(initialPose, vehiclePose(server));
+  math::Pose3d initialPose;
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    initialPose = vehiclePose(*ecm);
+  }
+  for (unsigned int i = 1; i < 1000; ++i)
+  {
+    server.Run(true, 1, false);
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(initialPose, vehiclePose(*ecm)) << i;
+  }
 
   // Publish command and check that vehicle moved
   double period{1.0};
@@ -272,7 +297,12 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SkidPublishCmd))
   pub.Publish(msg);
 
   server.Run(true, 3000, false);
-  const math::Pose3d finalPose = vehiclePose(server);
+  math::Pose3d finalPose;
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    finalPose = vehiclePose(*ecm);
+  }
 
   int sleep = 0;
   int maxSleep = 30;
@@ -310,9 +340,19 @@ TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(TfPublishes))
 
   // Run server and check that vehicle didn't move
   server.Run(true, 1, false);
-  const math::Pose3d initialPose = vehiclePose(server);
-  server.Run(true, 999, false);
-  EXPECT_EQ(initialPose, vehiclePose(server));
+  math::Pose3d initialPose;
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    initialPose = vehiclePose(*ecm);
+  }
+  for (unsigned int i = 1; i < 1000; ++i)
+  {
+    server.Run(true, 1, false);
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    EXPECT_EQ(initialPose, vehiclePose(*ecm)) << i;
+  }
 
   // Publish command and check that vehicle moved
   double period{1.0};
