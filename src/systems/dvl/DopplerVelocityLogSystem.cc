@@ -464,6 +464,12 @@ void DopplerVelocityLogSystem::Implementation::DoPostUpdate(
 
   std::lock_guard<std::mutex> timeLock(this->timeMutex);
 
+  // With no sensor left, none is due: the last one's due time would ask for
+  // a frame on every iteration. The rendering thread, once it has destroyed
+  // the sensors, finds none due either.
+  if (this->knownSensorEntities.empty())
+    this->nextUpdateTime = std::chrono::steady_clock::duration::max();
+
   if (!this->perStepRequests.empty() || (
         !_info.paused && this->nextUpdateTime <= _info.simTime))
   {

@@ -42,7 +42,11 @@
 #include <gz/msgs/dvl_velocity_tracking.pb.h>
 #include <gz/msgs/dvl_tracking_target.pb.h>
 
+#include <gz/sim/EntityComponentManager.hh>
 #include <gz/sim/EventManager.hh>
+#include <gz/sim/Util.hh>
+#include <gz/sim/components/Model.hh>
+#include <gz/sim/components/Name.hh>
 #include <gz/sim/rendering/Events.hh>
 #include <gz/sim/TestFixture.hh>
 
@@ -170,6 +174,53 @@ TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(UpdatesWhenDue))
         << "Update at " << stamp.sec() << " s " << stamp.nsec() << " ns:"
         << stamps.str();
   }
+}
+
+//////////////////////////////////////////////////
+// Once the DVL is removed, with its vehicle, no frame is asked for: before,
+// its last due time kept asking for one on every iteration.
+TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(ARemovedSensorAsksForNoFrames))
+{
+  const std::string worldFile = common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test",
+      "worlds", "bottomless_pit.sdf");
+  sim::TestFixture fixture(worldFile);
+
+  // Removed at iteration 150; frames counted from iteration 200
+  constexpr uint64_t kRemoveAt{150u};
+  constexpr uint64_t kCountFrom{200u};
+  std::atomic<bool> counting{false};
+  std::atomic<uint64_t> frames{0u};
+  common::ConnectionPtr postRenderConn;
+  fixture.OnConfigure(
+      [&](const sim::Entity &, const std::shared_ptr<const sdf::Element> &,
+          sim::EntityComponentManager &, sim::EventManager &_eventMgr)
+      {
+        postRenderConn = _eventMgr.Connect<sim::events::OnDemandPostRender>(
+            [&] { if (counting) ++frames; });
+      }).OnPreUpdate(
+      [&](const sim::UpdateInfo &_info, sim::EntityComponentManager &_ecm)
+      {
+        if (_info.iterations == kRemoveAt)
+        {
+          const sim::Entity tethys = _ecm.EntityByComponents(
+              sim::components::Model(), sim::components::Name("tethys"));
+          ASSERT_NE(sim::kNullEntity, tethys);
+          _ecm.RequestRemoveEntity(tethys, true);
+        }
+        counting = _info.iterations >= kCountFrom;
+      }).Finalize();
+
+  transport::Node node;
+  Subscription<msgs::DVLVelocityTracking> velocitySubscription;
+  velocitySubscription.Subscribe(node, "/dvl/velocity", 1);
+
+  constexpr uint64_t kIterations{700u};
+  ASSERT_TRUE(fixture.Server()->Run(true, kIterations, false));
+  // It worked before it was removed
+  EXPECT_TRUE(velocitySubscription.WaitForMessages(1, 5s));
+  EXPECT_LT(frames, (kIterations - kCountFrom) / 10u)
+      << "A removed DVL makes the Sensors system render on every iteration";
 }
 
 //////////////////////////////////////////////////
