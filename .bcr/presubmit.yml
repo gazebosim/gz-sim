@@ -5,10 +5,6 @@ matrix:
   bazel:
   - 9.x
   - 8.x
-<<<<<<< HEAD
-=======
-  - 7.x # Remove after Q4 2026: https://bazel.build/release#support-matrix
->>>>>>> fcdc30f (Update presubmit.yml (#4196))
 tasks:
   verify_targets:
     name: Verify build targets
