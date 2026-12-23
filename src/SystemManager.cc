@@ -162,17 +162,27 @@ size_t SystemManager::ActivatePendingSystems()
 }
 
 //////////////////////////////////////////////////
-/// \brief Structure to temporarily store plugin information for reset
-struct PluginInfo {
-  /// \brief Entity plugin is attached to
-  Entity entity;
-  /// \brief Filename of the plugin library
-  std::string fname;
-  /// \brief Name of the plugin
-  std::string name;
-  /// \brief SDF element (content of the plugin tag)
-  sdf::ElementPtr sdf;
-};
+void SystemManager::StoreInitialPlugins()
+{
+  this->initialPlugins.clear();
+
+  auto store = [this](const std::vector<SystemInternal> &_systems)
+  {
+    for (const auto &system : _systems)
+    {
+      // Systems that weren't loaded from a file can't be loaded again
+      if (system.fname.empty())
+        continue;
+
+      this->initialPlugins.push_back({system.parentEntity, system.fname,
+          system.name, system.configureSdf});
+    }
+  };
+
+  store(this->systems);
+  std::lock_guard<std::mutex> lock(this->pendingSystemsMutex);
+  store(this->pendingSystems);
+}
 
 //////////////////////////////////////////////////
 void SystemManager::Reset(const UpdateInfo &_info, EntityComponentManager &_ecm)
@@ -190,9 +200,12 @@ void SystemManager::Reset(const UpdateInfo &_info, EntityComponentManager &_ecm)
   this->systemsPostupdate.clear();
 
   std::vector<PluginInfo> pluginsToBeLoaded;
+  std::unordered_set<Entity> entitiesWithSystems;
 
   for (auto &system : this->systems)
   {
+    entitiesWithSystems.insert(system.parentEntity);
+
     if (nullptr != system.reset)
     {
       // If implemented, call reset and add to pending systems.
@@ -216,23 +229,31 @@ void SystemManager::Reset(const UpdateInfo &_info, EntityComponentManager &_ecm)
         continue;
       }
 
-      sdf::ElementPtr elem = system.configureSdf ?
-          system.configureSdf->Clone() : nullptr;
-      PluginInfo info = {system.parentEntity, system.fname, system.name, elem};
+      pluginsToBeLoaded.push_back({system.parentEntity, system.fname,
+          system.name, system.configureSdf});
+    }
+  }
 
-      pluginsToBeLoaded.push_back(info);
+  // All the systems of an entity are dropped when the entity is removed. If the
+  // reset brought the entity back, its plugins need to be loaded again, even
+  // if they implement ISystemReset.
+  for (const auto &pluginInfo : this->initialPlugins)
+  {
+    if (entitiesWithSystems.count(pluginInfo.entity) == 0 &&
+        _ecm.HasEntity(pluginInfo.entity))
+    {
+      pluginsToBeLoaded.push_back(pluginInfo);
     }
   }
 
   this->systems.clear();
 
-  // Load plugins which do not implement reset after clearing this->systems
-  // to ensure the previous instance is destroyed before the new one is created
-  // and configured.
+  // Load plugins after clearing this->systems to ensure the previous instance
+  // is destroyed before the new one is created and configured.
   for (const auto &pluginInfo : pluginsToBeLoaded)
   {
     sdf::Plugin plugin;
-    plugin.Load(pluginInfo.sdf);
+    plugin.Load(pluginInfo.sdf ? pluginInfo.sdf->Clone() : nullptr);
     plugin.SetFilename(pluginInfo.fname);
     plugin.SetName(pluginInfo.name);
     this->LoadPlugin(pluginInfo.entity, plugin);

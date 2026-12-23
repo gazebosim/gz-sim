@@ -24,6 +24,10 @@
 #include <sdf/Root.hh>
 #include <sdf/World.hh>
 
+#include <gz/msgs/boolean.pb.h>
+#include <gz/msgs/entity_factory.pb.h>
+#include <gz/msgs/stringmsg.pb.h>
+#include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
 #include "gz/sim/Entity.hh"
@@ -190,4 +194,93 @@ TEST_F(ResetFixture, GZ_UTILS_TEST_DISABLED_ON_WIN32(HandleReset))
     EXPECT_EQ(201u, this->mockSystem->updateCallCount);
     EXPECT_EQ(201u, this->mockSystem->postUpdateCallCount);
   }
+}
+
+/////////////////////////////////////////////////
+/// This test checks that resetting the world reloads the plugins of a model
+/// that was loaded with the world and removed before the reset, and that it
+/// does not bring back the plugins of a model that was spawned later on.
+TEST_F(ResetFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ReloadPluginsOfRemovedModel))
+{
+  // MockSystem implements ISystemReset and TestModelSystem doesn't. The latter
+  // advertises /test/service for as long as it is loaded.
+  const std::string modelPlugins = R"(
+      <plugin filename="MockSystem" name="gz::sim::MockSystem"/>
+      <plugin filename="TestModelSystem" name="gz::sim::TestModelSystem">
+        <model_key>987</model_key>
+      </plugin>)";
+
+  sim::ServerConfig serverConfig;
+  serverConfig.SetSdfString(R"(<?xml version="1.0"?>
+<sdf version="1.6">
+  <world name="default">
+    <plugin filename="gz-sim-user-commands-system"
+            name="gz::sim::systems::UserCommands"/>
+    <model name="model">
+      <link name="link_1"/>)" + modelPlugins + R"(
+    </model>
+  </world>
+</sdf>)");
+  sim::Server server(serverConfig);
+
+  transport::Node node;
+  auto pluginResponds = [&node]()
+  {
+    msgs::StringMsg rep;
+    bool result{false};
+    return node.Request("/test/service", 1000u, rep, result) && result &&
+        rep.data() == "TestModelSystem";
+  };
+
+  server.Run(true, 1, false);
+  ASSERT_TRUE(server.HasEntity("model"));
+  EXPECT_EQ(3u, server.SystemCount());
+  EXPECT_TRUE(pluginResponds());
+
+  // Remove the model, its plugins must be unloaded
+  ASSERT_TRUE(server.RequestRemoveEntity("model"));
+  server.Run(true, 1, false);
+  ASSERT_FALSE(server.HasEntity("model"));
+  EXPECT_EQ(1u, server.SystemCount());
+  EXPECT_FALSE(pluginResponds());
+
+  // The reset brings back the model and its plugins
+  reset::RequestAndApplyWorldReset(server, "default");
+  EXPECT_TRUE(server.HasEntity("model"));
+  EXPECT_EQ(3u, server.SystemCount());
+  EXPECT_TRUE(pluginResponds());
+
+  // Another reset doesn't load them twice
+  reset::RequestAndApplyWorldReset(server, "default");
+  EXPECT_EQ(3u, server.SystemCount());
+  EXPECT_TRUE(pluginResponds());
+
+  // Spawn a second model with the same plugins and remove both models
+  msgs::EntityFactory req;
+  req.set_sdf(R"(<?xml version="1.0"?>
+<sdf version="1.6">
+  <model name="spawned">
+    <link name="link_1"/>)" + modelPlugins + R"(
+  </model>
+</sdf>)");
+  msgs::Boolean rep;
+  bool result{false};
+  ASSERT_TRUE(node.Request("/world/default/create", req, 1000u, rep, result));
+  ASSERT_TRUE(result);
+  ASSERT_TRUE(rep.data());
+  server.Run(true, 2, false);
+  ASSERT_TRUE(server.HasEntity("spawned"));
+  EXPECT_EQ(5u, server.SystemCount());
+
+  ASSERT_TRUE(server.RequestRemoveEntity("model"));
+  ASSERT_TRUE(server.RequestRemoveEntity("spawned"));
+  server.Run(true, 1, false);
+  EXPECT_EQ(1u, server.SystemCount());
+
+  // Only the model that was loaded with the world comes back
+  reset::RequestAndApplyWorldReset(server, "default");
+  EXPECT_TRUE(server.HasEntity("model"));
+  EXPECT_FALSE(server.HasEntity("spawned"));
+  EXPECT_EQ(3u, server.SystemCount());
 }
