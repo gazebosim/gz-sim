@@ -23,7 +23,6 @@
 #include <string>
 #include <thread>
 
-#include <gz/common/Util.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
 #include "gz/sim/Server.hh"
@@ -37,15 +36,22 @@ using namespace std::chrono_literals;
 namespace
 {
 /// \brief A world stepping 1 ms at real time.
-const char kWorld[] = R"(<?xml version="1.0" ?>
+/// \param[in] _catchUp Text of <real_time_catch_up>; none if empty.
+std::string World(const std::string &_catchUp)
+{
+  const std::string policies = _catchUp.empty() ? "" :
+      "<gz:policies><real_time_catch_up>" + _catchUp +
+      "</real_time_catch_up></gz:policies>";
+  return R"(<?xml version="1.0" ?>
 <sdf version="1.6">
   <world name="catch_up">
     <physics name="1ms" type="ignored">
       <max_step_size>0.001</max_step_size>
       <real_time_factor>1.0</real_time_factor>
-    </physics>
+    </physics>)" + policies + R"(
   </world>
 </sdf>)";
+}
 
 /// \brief Makes some iterations late: every _every iterations, one takes
 /// _stall, like a step that waits for a frame.
@@ -73,18 +79,13 @@ class Stall : public System, public ISystemPreUpdate
 };
 
 /// \brief Real time factor of _iterations steps of 1 ms with a system.
-/// \param[in] _catchUp GZ_SIM_REAL_TIME_CATCH_UP, unset if empty.
+/// \param[in] _catchUp Text of <real_time_catch_up>; none if empty.
 double RealTimeFactor(const std::string &_catchUp,
                       std::shared_ptr<System> _system,
                       uint64_t _iterations)
 {
-  if (_catchUp.empty())
-    common::unsetenv("GZ_SIM_REAL_TIME_CATCH_UP");
-  else
-    common::setenv("GZ_SIM_REAL_TIME_CATCH_UP", _catchUp);
-
   ServerConfig config;
-  config.SetSdfString(kWorld);
+  config.SetSdfString(World(_catchUp));
   Server server(config);
   EXPECT_TRUE(server.AddSystem(_system).value_or(false));
 
@@ -92,10 +93,11 @@ double RealTimeFactor(const std::string &_catchUp,
   EXPECT_TRUE(server.Run(true, _iterations, false));
   const std::chrono::duration<double> wall =
       std::chrono::steady_clock::now() - start;
-  common::unsetenv("GZ_SIM_REAL_TIME_CATCH_UP");
   return _iterations * 1e-3 / wall.count();
 }
 }  // namespace
+
+// These tests measure wall clock time: they run alone (RUN_SERIAL).
 
 //////////////////////////////////////////////////
 // Every 10th step takes 4 ms. The steps fit in real time on average, but
@@ -107,7 +109,7 @@ TEST(RealTimeCatchUp, GZ_UTILS_TEST_DISABLED_ON_WIN32(MakesUpLateSteps))
   EXPECT_LT(dropped, 0.9) << "Late steps should lose time by default";
 
   const double madeUp =
-      RealTimeFactor("100", std::make_shared<Stall>(10, 4ms), 2000);
+      RealTimeFactor("0.1", std::make_shared<Stall>(10, 4ms), 2000);
   EXPECT_GT(madeUp, 0.95);
   EXPECT_LT(madeUp, 1.03) << "Faster than real time";
 }
@@ -117,15 +119,36 @@ TEST(RealTimeCatchUp, GZ_UTILS_TEST_DISABLED_ON_WIN32(MakesUpLateSteps))
 // 200 ms late.
 TEST(RealTimeCatchUp, GZ_UTILS_TEST_DISABLED_ON_WIN32(MakesUpAtMostTheLimit))
 {
-  const double rtf = RealTimeFactor("100",
+  const double rtf = RealTimeFactor("0.1",
       std::make_shared<Stall>(0, 300ms, 500), 2000);
   EXPECT_NEAR(2.0 / 2.2, rtf, 0.03);
 }
 
 //////////////////////////////////////////////////
+// A value that isn't a finite, non-negative number of seconds, all of it,
+// is refused: late steps lose their time, as without the policy.
 TEST(RealTimeCatchUp, GZ_UTILS_TEST_DISABLED_ON_WIN32(IgnoresBadValues))
 {
-  const double rtf =
-      RealTimeFactor("soon", std::make_shared<Stall>(10, 4ms), 1000);
-  EXPECT_LT(rtf, 0.9);
+  for (const std::string bad : {"soon", "nan", "inf", "-0.1", "0.1abc", ""})
+  {
+    const double rtf =
+        RealTimeFactor(bad.empty() ? " " : bad,
+                       std::make_shared<Stall>(10, 4ms), 1000);
+    EXPECT_LT(rtf, 0.9) << "<real_time_catch_up>" << bad
+                        << "</real_time_catch_up>";
+  }
+}
+
+//////////////////////////////////////////////////
+// A huge value is capped, not overflowed; spaces around a value are fine.
+TEST(RealTimeCatchUp, GZ_UTILS_TEST_DISABLED_ON_WIN32(CapsHugeValues))
+{
+  for (const std::string value : {"1e300", " 0.1 "})
+  {
+    const double rtf =
+        RealTimeFactor(value, std::make_shared<Stall>(10, 4ms), 1000);
+    EXPECT_GT(rtf, 0.95) << "<real_time_catch_up>" << value
+                         << "</real_time_catch_up>";
+    EXPECT_LT(rtf, 1.03) << "Faster than real time with " << value;
+  }
 }
