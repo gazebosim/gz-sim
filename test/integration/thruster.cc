@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,7 @@
 #include "gz/sim/components/ExternalWorldWrenchCmd.hh"
 #include "gz/sim/components/JointAxis.hh"
 #include "gz/sim/components/Pose.hh"
+#include "gz/sim/components/ThrusterCmd.hh"
 
 #include "test_config.hh"
 #include "../helpers/EnvTestFixture.hh"
@@ -800,6 +802,111 @@ TEST_F(ThrusterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(AngVelCmdCoefficient))
     // Make sure the vehicle got fast enough to change the thrust coefficient.
     EXPECT_LT(std::abs(expectedThrust(vehicleSpeed)),
         0.75 * std::abs(expectedThrust(0.0)));
+  }
+}
+
+/////////////////////////////////////////////////
+// Commands written to the component should take effect on the next step.
+TEST_F(ThrusterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ThrusterCmdComponent))
+{
+  for (const bool useAngVelCmd : {false, true})
+  {
+    const std::string world =
+        useAngVelCmd ? "thruster_ang_vel_cmd.sdf" : "thruster_pid.sdf";
+    const std::string topic = useAngVelCmd ?
+        "/model/custom/joint/propeller_joint/cmd_vel" :
+        "/model/sub/joint/propeller_joint/cmd_thrust";
+    SCOPED_TRACE(world);
+
+    auto expectedThrust = [&](double _cmd)
+    {
+      return useAngVelCmd ?
+          0.005 * 950 * std::pow(0.2, 4) * _cmd * _cmd : _cmd;
+    };
+
+    ServerConfig serverConfig;
+    serverConfig.SetSdfFile(common::joinPaths(
+        std::string(PROJECT_SOURCE_PATH), "test", "worlds", world));
+
+    Entity jointEntity{kNullEntity};
+    Entity propellerEntity{kNullEntity};
+    std::optional<double> cmd;
+    double thrust{0.0};
+    TestFixture fixture(serverConfig);
+    fixture.OnConfigure([&](const Entity &_worldEntity,
+        const std::shared_ptr<const sdf::Element> &,
+        EntityComponentManager &_ecm, EventManager &)
+    {
+      const Model model(World(_worldEntity).ModelByName(_ecm, "sub"));
+      jointEntity = model.JointByName(_ecm, "propeller_joint");
+      ASSERT_NE(jointEntity, kNullEntity);
+      propellerEntity = model.LinkByName(_ecm, "propeller");
+      ASSERT_NE(propellerEntity, kNullEntity);
+    });
+    fixture.OnPreUpdate([&](const UpdateInfo &, EntityComponentManager &_ecm)
+    {
+      const auto wrench = _ecm.Component<components::ExternalWorldWrenchCmd>(
+          propellerEntity);
+      thrust = wrench ? msgs::Convert(wrench->Data().force()).Length() : 0.0;
+
+      if (cmd)
+      {
+        // The thruster system runs before this hook, so it reads this on the
+        // next step.
+        _ecm.SetComponentData<components::ThrusterCmd>(jointEntity, *cmd);
+        cmd.reset();
+      }
+    });
+    fixture.Finalize();
+
+    const double tol{1e-6};
+    cmd = 100.0;
+    fixture.Server()->Run(true, 1, false);
+    EXPECT_NEAR(0.0, thrust, tol);
+    fixture.Server()->Run(true, 1, false);
+    EXPECT_NEAR(expectedThrust(100.0), thrust, tol);
+    fixture.Server()->Run(true, 100, false);
+    EXPECT_NEAR(expectedThrust(100.0), thrust, tol);
+
+    const double maxCmd{300.0};
+    cmd = 5000.0;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(expectedThrust(maxCmd), thrust, tol);
+
+    transport::Node node;
+    auto pub = node.Advertise<msgs::Double>(topic);
+    ASSERT_TRUE(transport::waitUntil([&]
+    {
+      return pub.HasConnections();
+    }, std::chrono::seconds(3), std::chrono::milliseconds(100)));
+
+    msgs::Double msg;
+    msg.set_data(50.0);
+    ASSERT_TRUE(pub.Publish(msg));
+    const int maxSteps{5000};
+    int steps{0};
+    for (; !math::equal(expectedThrust(50.0), thrust, tol) && steps < maxSteps;
+         ++steps)
+    {
+      fixture.Server()->Run(true, 1, false);
+    }
+    ASSERT_LT(steps, maxSteps);
+
+    cmd = 20.0;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(expectedThrust(20.0), thrust, tol);
+    fixture.Server()->Run(true, 100, false);
+    EXPECT_NEAR(expectedThrust(20.0), thrust, tol);
+
+    cmd = math::NAN_D;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(0.0, thrust, tol);
+    cmd = 100.0;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(expectedThrust(100.0), thrust, tol);
+    cmd = 0.0;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(0.0, thrust, tol);
   }
 }
 

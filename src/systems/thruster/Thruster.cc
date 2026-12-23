@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <limits>
+#include <optional>
 #include <string>
 
 #include <gz/msgs/double.pb.h>
@@ -41,6 +42,7 @@
 #include "gz/sim/components/LinearVelocity.hh"
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/Pose.hh"
+#include "gz/sim/components/ThrusterCmd.hh"
 #include "gz/sim/components/World.hh"
 #include "gz/sim/Link.hh"
 #include "gz/sim/Model.hh"
@@ -66,6 +68,10 @@ class gz::sim::systems::ThrusterPrivateData
 
   /// \brief Mutex for read/write access to class
   public: std::mutex mtx;
+
+  /// \brief Last command received on the topic, not yet written to the
+  /// ThrusterCmd component.
+  public: std::optional<double> topicCmd;
 
   /// \brief Thrust output by propeller in N
   public: double thrust = 0.0;
@@ -517,12 +523,7 @@ void Thruster::Configure(
 void ThrusterPrivateData::OnCmdThrust(const gz::msgs::Double &_msg)
 {
   std::lock_guard<std::mutex> lock(mtx);
-  this->thrust = gz::math::clamp(gz::math::fixnan(_msg.data()),
-    this->cmdMin, this->cmdMax);
-
-  // Thrust is proportional to the Rotation Rate squared
-  // See Thor I Fossen's  "Guidance and Control of ocean vehicles" p. 246
-  this->propellerAngVel = this->ThrustToAngularVec(this->thrust);
+  this->topicCmd = _msg.data();
 }
 
 /////////////////////////////////////////////////
@@ -549,9 +550,7 @@ void ThrusterPrivateData::OnDeadbandEnable(const gz::msgs::Boolean &_msg)
 void ThrusterPrivateData::OnCmdAngVel(const gz::msgs::Double &_msg)
 {
   std::lock_guard<std::mutex> lock(mtx);
-  this->propellerAngVel =
-    gz::math::clamp(gz::math::fixnan(_msg.data()),
-      this->cmdMin, this->cmdMax);
+  this->topicCmd = _msg.data();
 }
 
 /////////////////////////////////////////////////
@@ -702,25 +701,42 @@ void Thruster::PreUpdate(
   auto unitVector =
       jointWorldPose.Rot().RotateVector(this->dataPtr->jointAxis).Normalize();
 
-  double desiredThrust;
-  double desiredPropellerAngVel;
   {
     std::lock_guard<std::mutex> lock(this->dataPtr->mtx);
-    if (this->dataPtr->opmode ==
-        ThrusterPrivateData::OperationMode::AngVelCmd)
+    if (this->dataPtr->topicCmd)
     {
-      // Keep the commanded speed. The thrust changes with the coefficient.
-      this->dataPtr->thrust =
-          this->dataPtr->AngularVelToThrust(this->dataPtr->propellerAngVel);
+      // Commands from the topic go through the component too, so the latest
+      // command is used.
+      _ecm.SetComponentData<components::ThrusterCmd>(
+          this->dataPtr->jointEntity, *this->dataPtr->topicCmd);
+      this->dataPtr->topicCmd.reset();
     }
-    else
-    {
-      this->dataPtr->propellerAngVel =
-          this->dataPtr->ThrustToAngularVec(this->dataPtr->thrust);
-    }
-    desiredThrust = this->dataPtr->thrust;
-    desiredPropellerAngVel = this->dataPtr->propellerAngVel;
   }
+
+  double cmd = 0.0;
+  const auto cmdComp =
+      _ecm.Component<components::ThrusterCmd>(this->dataPtr->jointEntity);
+  if (cmdComp)
+  {
+    cmd = math::clamp(math::fixnan(cmdComp->Data()),
+        this->dataPtr->cmdMin, this->dataPtr->cmdMax);
+  }
+
+  if (this->dataPtr->opmode == ThrusterPrivateData::OperationMode::AngVelCmd)
+  {
+    // Keep the commanded speed. The thrust changes with the coefficient.
+    this->dataPtr->propellerAngVel = cmd;
+    this->dataPtr->thrust =
+        this->dataPtr->AngularVelToThrust(this->dataPtr->propellerAngVel);
+  }
+  else
+  {
+    this->dataPtr->thrust = cmd;
+    this->dataPtr->propellerAngVel =
+        this->dataPtr->ThrustToAngularVec(this->dataPtr->thrust);
+  }
+  double desiredThrust = this->dataPtr->thrust;
+  double desiredPropellerAngVel = this->dataPtr->propellerAngVel;
 
   {
     std::lock_guard<std::mutex> lock(this->dataPtr->deadbandMutex);
