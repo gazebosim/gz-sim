@@ -552,10 +552,6 @@ void ThrusterPrivateData::OnCmdAngVel(const gz::msgs::Double &_msg)
   this->propellerAngVel =
     gz::math::clamp(gz::math::fixnan(_msg.data()),
       this->cmdMin, this->cmdMax);
-
-  // Thrust is proportional to the Rotation Rate squared
-  // See Thor I Fossen's  "Guidance and Control of ocean vehicles" p. 246
-  this->thrust = this->AngularVelToThrust(this->propellerAngVel);
 }
 
 /////////////////////////////////////////////////
@@ -592,6 +588,11 @@ void ThrusterPrivateData::UpdateThrustCoefficient()
 /////////////////////////////////////////////////
 double ThrusterPrivateData::AngularVelToThrust(double _angVel)
 {
+  if (!this->thrustCoefficientSet &&
+      std::abs(this->propellerAngVel) > std::numeric_limits<double>::epsilon())
+  {
+    this->UpdateThrustCoefficient();
+  }
   // Thrust is proportional to the Rotation Rate squared
   // See Thor I Fossen's  "Guidance and Control of ocean vehicles" p. 246
   return this->thrustCoefficient * pow(this->propellerDiameter, 4)
@@ -705,9 +706,19 @@ void Thruster::PreUpdate(
   double desiredPropellerAngVel;
   {
     std::lock_guard<std::mutex> lock(this->dataPtr->mtx);
+    if (this->dataPtr->opmode ==
+        ThrusterPrivateData::OperationMode::AngVelCmd)
+    {
+      // Keep the commanded speed. The thrust changes with the coefficient.
+      this->dataPtr->thrust =
+          this->dataPtr->AngularVelToThrust(this->dataPtr->propellerAngVel);
+    }
+    else
+    {
+      this->dataPtr->propellerAngVel =
+          this->dataPtr->ThrustToAngularVec(this->dataPtr->thrust);
+    }
     desiredThrust = this->dataPtr->thrust;
-    this->dataPtr->propellerAngVel =
-        this->dataPtr->ThrustToAngularVec(this->dataPtr->thrust);
     desiredPropellerAngVel = this->dataPtr->propellerAngVel;
   }
 
@@ -760,9 +771,18 @@ void Thruster::PreUpdate(
     unitVector * torque);
 
   // Update the LinearVelocity of the vehicle
-  this->dataPtr->linearVelocity =
+  const auto linkVelocity =
       _ecm.Component<components::WorldLinearVelocity>(
-      this->dataPtr->linkEntity)->Data().Length();
+      this->dataPtr->linkEntity)->Data();
+  if (this->dataPtr->opmode == ThrusterPrivateData::OperationMode::AngVelCmd)
+  {
+    // Negative in reverse, so that the coefficient is right there too.
+    this->dataPtr->linearVelocity = linkVelocity.Dot(unitVector);
+  }
+  else
+  {
+    this->dataPtr->linearVelocity = linkVelocity.Length();
+  }
 }
 
 /////////////////////////////////////////////////
