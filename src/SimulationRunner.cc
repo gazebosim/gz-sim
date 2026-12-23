@@ -18,6 +18,7 @@
 #include "SimulationRunner.hh"
 
 #include <algorithm>
+#include <exception>
 #include <memory>
 #include <ostream>
 #include <unordered_set>
@@ -41,6 +42,7 @@
 #include <vector>
 
 #include "gz/common/Profiler.hh"
+#include "gz/common/Util.hh"
 #include "gz/sim/Constants.hh"
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Name.hh"
@@ -213,6 +215,36 @@ SimulationRunner::SimulationRunner(const sdf::World &_world,
   {
     this->updatePeriod = std::chrono::nanoseconds(
         static_cast<int>(this->stepSize.count() / this->desiredRtf));
+  }
+
+  // With a real time factor, a step that ends after the next one was due
+  // loses that time. GZ_SIM_REAL_TIME_CATCH_UP, in milliseconds, is how much
+  // of it the following steps make up.
+  std::string catchUp;
+  if (common::env("GZ_SIM_REAL_TIME_CATCH_UP", catchUp) && !catchUp.empty())
+  {
+    double ms{-1.0};
+    try
+    {
+      ms = std::stod(catchUp);
+    }
+    catch (const std::exception &)
+    {
+    }
+    if (ms < 0.0)
+    {
+      gzerr << "GZ_SIM_REAL_TIME_CATCH_UP must be a number of milliseconds, "
+            << "not [" << catchUp << "]: the real time lost by late steps "
+            << "won't be made up." << std::endl;
+    }
+    else if (ms > 0.0)
+    {
+      this->realTimeCatchUp =
+          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+          std::chrono::duration<double, std::milli>(ms));
+      gzmsg << "Steps make up to " << ms << " ms of the real time lost by "
+            << "late steps (GZ_SIM_REAL_TIME_CATCH_UP)." << std::endl;
+    }
   }
 
   // Epoch
@@ -1070,9 +1102,19 @@ bool SimulationRunner::Run(const uint64_t _iterations)
       // Schedule the next update time.
       now = std::chrono::steady_clock::now();
       nextUpdateTime += this->updatePeriod;
-      if (nextUpdateTime < now)
+      if (this->realTimeCatchUp == std::chrono::steady_clock::duration::zero())
       {
-        nextUpdateTime = now + this->updatePeriod;
+        // A late step loses the time it ran past its slot.
+        if (nextUpdateTime < now)
+        {
+          nextUpdateTime = now + this->updatePeriod;
+        }
+      }
+      else if (nextUpdateTime < now - this->realTimeCatchUp)
+      {
+        // Keep at most realTimeCatchUp of delay. The next steps start as
+        // soon as the previous one ends until they are back on schedule.
+        nextUpdateTime = now - this->realTimeCatchUp;
       }
     }
     else

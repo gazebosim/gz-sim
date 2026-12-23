@@ -469,6 +469,12 @@ namespace gz
       /// The default update rate is 500hz, which is a period of 2ms.
       private: std::chrono::steady_clock::duration updatePeriod{2ms};
 
+      /// \brief How much of the real time lost by steps that end late the
+      /// following steps make up, running without sleeping. Zero, the
+      /// default, drops it. Set with GZ_SIM_REAL_TIME_CATCH_UP, in
+      /// milliseconds.
+      private: std::chrono::steady_clock::duration realTimeCatchUp{0};
+
       /// \brief The simulation epoch.
       /// All simulation times will be larger than the epoch. It defaults to 0.
       private: std::chrono::steady_clock::duration simTimeEpoch{0};
