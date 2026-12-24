@@ -530,9 +530,11 @@ void SensorsPrivate::RunOnce()
         }
         for (auto id : ids)
         {
-          auto camera = dynamic_cast<sensors::CameraSensor *>(
-              this->sensorManager.Sensor(id));
-          if (camera)
+          // PrepareRender isn't virtual: the rgbd camera's comes first
+          auto *sensor = this->sensorManager.Sensor(id);
+          if (auto rgbd = dynamic_cast<sensors::RgbdCameraSensor *>(sensor))
+            rgbd->PrepareRender(this->updateTimeApplied);
+          else if (auto camera = dynamic_cast<sensors::CameraSensor *>(sensor))
             camera->PrepareRender(this->updateTimeApplied);
         }
       }
