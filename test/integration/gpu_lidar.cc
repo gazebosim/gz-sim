@@ -27,7 +27,6 @@
 #include "gz/sim/Server.hh"
 #include "test_config.hh"
 
-#include "plugins/MockSystem.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 #define LASER_TOL 1e-4
