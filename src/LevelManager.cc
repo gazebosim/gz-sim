@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include <sdf/Actor.hh>
 #include <sdf/Atmosphere.hh>
@@ -678,7 +679,8 @@ void LevelManager::LoadActiveEntities(const std::set<std::string> &_namesToLoad)
     // check if the model is in this level
     auto model = this->runner->sdfWorld.ModelByIndex(modelIndex);
     if (_namesToLoad.find(model->Name()) != _namesToLoad.end() &&
-        this->runner->EntityByName(model->Name()) == std::nullopt)
+        ModelOrActorByName(this->runner->entityCompMgr, model->Name()) ==
+          kNullEntity)
     {
       Entity modelEntity = this->entityCreator->CreateEntities(model);
 
@@ -694,7 +696,8 @@ void LevelManager::LoadActiveEntities(const std::set<std::string> &_namesToLoad)
     // check if the actor is in this level
     auto actor = this->runner->sdfWorld.ActorByIndex(actorIndex);
     if (_namesToLoad.find(actor->Name()) != _namesToLoad.end() &&
-        this->runner->EntityByName(actor->Name()) == std::nullopt)
+        ModelOrActorByName(this->runner->entityCompMgr, actor->Name()) ==
+          kNullEntity)
     {
       Entity actorEntity = this->entityCreator->CreateEntities(actor);
 
@@ -794,12 +797,30 @@ bool LevelManager::IsLevelActive(const Entity _entity) const
 }
 
 /////////////////////////////////////////////////
+Entity LevelManager::ModelOrActorByName(const EntityComponentManager &_ecm,
+    const std::string &_name)
+{
+  Entity result{kNullEntity};
+  for (const Entity entity : _ecm.EntitiesByComponents(components::Name(_name)))
+  {
+    // Nested models are created after their parent, so they have a higher id.
+    if ((_ecm.EntityHasComponentType(entity, components::Model::typeId) ||
+         _ecm.EntityHasComponentType(entity, components::Actor::typeId)) &&
+        (result == kNullEntity || entity < result))
+    {
+      result = entity;
+    }
+  }
+  return result;
+}
+
+/////////////////////////////////////////////////
 int LevelManager::CreatePerformerEntity(const std::string &_name,
     const sdf::Geometry &_geom)
 {
   // Find the model entity
-  Entity modelEntity = this->runner->entityCompMgr.EntityByComponents(
-      components::Name(_name));
+  Entity modelEntity =
+      ModelOrActorByName(this->runner->entityCompMgr, _name);
   if (modelEntity == kNullEntity)
   {
     gzwarn << "Attempting to set performer with name ["

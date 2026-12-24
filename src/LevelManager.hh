@@ -97,6 +97,14 @@ namespace gz
       /// schedule them to be loaded
       public: void ConfigureDefaultLevel();
 
+      /// \brief Find a model or actor by name. Other entities, such as levels,
+      /// performers and links, may have the same name.
+      /// \param[in] _ecm Entity component manager
+      /// \param[in] _name Name of the model or actor
+      /// \return The entity, or kNullEntity if there isn't one.
+      public: static Entity ModelOrActorByName(
+                  const EntityComponentManager &_ecm, const std::string &_name);
+
       /// \brief Load entities that have been marked for loading.
       /// \param[in] _namesToLoad List of entity names to load
       private: void LoadActiveEntities(
