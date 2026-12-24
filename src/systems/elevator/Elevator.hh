@@ -103,7 +103,8 @@ class ElevatorPrivate;
 /// closes. This element is optional and the default value is 5 sec.
 class Elevator : public System,
                                          public ISystemConfigure,
-                                         public ISystemPostUpdate
+                                         public ISystemPostUpdate,
+                                         public ISystemReset
 {
   /// \brief Constructor
   public: Elevator();
@@ -120,6 +121,10 @@ class Elevator : public System,
   // Documentation inherited
   public: void PostUpdate(const UpdateInfo &_info,
                           const EntityComponentManager &_ecm) override;
+
+  // Documentation inherited
+  public: void Reset(const UpdateInfo &_info,
+                     EntityComponentManager &_ecm) override;
 
   /// \brief Private data pointer
   private: std::shared_ptr<ElevatorPrivate> dataPtr;

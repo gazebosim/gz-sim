@@ -130,6 +130,9 @@ class ElevatorPrivate : public ElevatorCommonPrivate
   /// level is blocked
   public: std::vector<bool> isDoorwayBlockedStates;
 
+  /// \brief Door open wait duration
+  public: std::chrono::steady_clock::duration openDoorWaitDuration{0};
+
   /// \brief Timer that keeps the door at the target floor level open
   public: std::unique_ptr<DoorTimer> doorTimer;
 
@@ -203,9 +206,11 @@ void Elevator::Configure(const Entity &_entity,
 
   // Initialize door timer
   double duration = _sdf->Get<double>("open_door_wait_duration", 5.0).first;
-  this->dataPtr->doorTimer = std::make_unique<DoorTimer>(
+  this->dataPtr->openDoorWaitDuration =
       std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-          std::chrono::duration<double>(duration)));
+          std::chrono::duration<double>(duration));
+  this->dataPtr->doorTimer =
+      std::make_unique<DoorTimer>(this->dataPtr->openDoorWaitDuration);
 
   // Initialize state publisher
   std::string stateTopicName =
@@ -443,8 +448,23 @@ void ElevatorPrivate::OnCmdMsg(const msgs::Int32 &_msg)
   this->stateMachine->process_event(events::EnqueueNewTarget(_msg.data()));
 }
 
+//////////////////////////////////////////////////
+void Elevator::Reset(const UpdateInfo &/*_info*/,
+                     EntityComponentManager &/*_ecm*/)
+{
+  this->dataPtr->lastUpdateTime = std::chrono::steady_clock::duration::zero();
+  this->dataPtr->lastStatePubTime = std::chrono::steady_clock::duration::zero();
+  this->dataPtr->doorJointMonitor = JointMonitor();
+  this->dataPtr->cabinJointMonitor = JointMonitor();
+  this->dataPtr->doorTimer =
+      std::make_unique<DoorTimer>(this->dataPtr->openDoorWaitDuration);
+  this->dataPtr->stateMachine =
+      std::make_unique<ElevatorStateMachine>(this->dataPtr);
+}
+
 GZ_ADD_PLUGIN(Elevator, System, Elevator::ISystemConfigure,
-                    Elevator::ISystemPostUpdate)
+                    Elevator::ISystemPostUpdate,
+                    Elevator::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(Elevator, "gz::sim::systems::Elevator")
 }  // namespace systems

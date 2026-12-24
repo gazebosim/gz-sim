@@ -110,4 +110,10 @@ TEST_F(ElevatorTestFixture, Interface)
   // Check that the state has progressed
   server.Run(true, runIters, false);
   EXPECT_EQ(this->states, (std::vector<int32_t>{0, 1, 2, 1}));
+
+  // Reset the world and verify state returns to floor 0 and keeps publishing
+  this->states.clear();
+  server.ResetAll();
+  server.Run(true, 1000, false);
+  EXPECT_EQ(this->states, (std::vector<int32_t>{0}));
 }
