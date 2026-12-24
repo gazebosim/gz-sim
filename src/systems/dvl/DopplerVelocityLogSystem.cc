@@ -431,7 +431,12 @@ void DopplerVelocityLogSystem::Implementation::DoPreUpdate(
       this->pendingRequests)
   {
     // The frame can start before our DoPostUpdate has queued the world
-    // state for it; OnPreRender waits for it.
+    // state for it; OnPreRender waits for it. Not while paused: the wait
+    // tells iterations apart by their simulation time, which paused
+    // iterations share, so the frame of one would wait for the DoPostUpdate
+    // of the next, which runs after the Sensors system has waited for that
+    // frame. A paused iteration doesn't move the world in time anyway.
+    if (!_info.paused)
     {
       std::lock_guard<std::mutex> lock(this->requestsMutex);
       this->awaitedPostUpdateTime = _info.simTime;

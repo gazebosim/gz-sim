@@ -37,6 +37,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include <gz/msgs/dvl_velocity_tracking.pb.h>
@@ -259,4 +260,36 @@ TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(ABrokenSensorAsksForNoFrames))
   EXPECT_LT(frames, kIterations / 10u)
       << "A DVL that could not be created makes the Sensors system render "
       << "on every iteration";
+}
+
+//////////////////////////////////////////////////
+// A world with a DVL that starts paused keeps iterating: paused iterations
+// all have the same simulation time.
+TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(APausedWorldKeepsIterating))
+{
+  const std::string worldFile = common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test",
+      "worlds", "bottomless_pit.sdf");
+  sim::TestFixture fixture(worldFile);
+
+  std::atomic<uint64_t> iterations{0u};
+  fixture.OnPostUpdate(
+      [&](const sim::UpdateInfo &, const sim::EntityComponentManager &)
+      {
+        ++iterations;
+      }).Finalize();
+
+  transport::Node node;
+  Subscription<msgs::DVLVelocityTracking> velocitySubscription;
+  velocitySubscription.Subscribe(node, "/dvl/velocity", 1);
+
+  // Not blocking, so that a deadlock fails the test instead of hanging it
+  ASSERT_TRUE(fixture.Server()->Run(false, 0, true));
+  // The first update, once rendering has started
+  EXPECT_TRUE(velocitySubscription.WaitForMessages(1, 20s));
+  const uint64_t before = iterations;
+  for (int i = 0; i < 100 && iterations < before + 10u; ++i)
+    std::this_thread::sleep_for(50ms);
+  EXPECT_GE(iterations, before + 10u) << "The paused simulation is blocked";
+  fixture.Server()->Stop();
 }
