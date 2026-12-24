@@ -119,9 +119,17 @@ namespace gz
       ///
       /// Otherwise, if a system is created from in-memory rather than a plugin,
       /// that system will remain unaffected.
+      ///
+      /// Plugins stored by StoreInitialPlugins whose entity was removed, and is
+      /// back in the ECM, are loaded again.
       /// \param[in] _info Update info corresponding to the update time
       /// \param[in] _ecm Version of the ECM reset to an initial state
       public: void Reset(const UpdateInfo &_info, EntityComponentManager &_ecm);
+
+      /// \brief Store which plugins are currently loaded, so that Reset can
+      /// load them again if their entity gets removed. This should be called
+      /// when the initial state of the ECM is stored.
+      public: void StoreInitialPlugins();
 
       /// \brief Get a vector of all systems implementing "Configure"
       /// \return Vector of systems' configure interfaces.
@@ -198,8 +206,24 @@ namespace gz
       private: bool EntitySystemInfoService(const msgs::Empty &_req,
                                             msgs::EntityPlugin_V &_res);
 
+      /// \brief Information needed to load a plugin again during a reset
+      private: struct PluginInfo
+      {
+        /// \brief Entity plugin is attached to
+        Entity entity;
+        /// \brief Filename of the plugin library
+        std::string fname;
+        /// \brief Name of the plugin
+        std::string name;
+        /// \brief SDF element (content of the plugin tag)
+        std::shared_ptr<const sdf::Element> sdf;
+      };
+
       /// \brief All the systems.
       private: std::vector<SystemInternal> systems;
+
+      /// \brief Plugins that were loaded when StoreInitialPlugins was called
+      private: std::vector<PluginInfo> initialPlugins;
 
       /// \brief Pending systems to be added to systems.
       private: std::vector<SystemInternal> pendingSystems;

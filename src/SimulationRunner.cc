@@ -769,6 +769,9 @@ void SimulationRunner::UpdateSystems()
   {
     GZ_PROFILE("Reset");
     this->systemMgr->Reset(this->currentInfo, this->entityCompMgr);
+    // The reset may have changed the number of systems, so the PostUpdate
+    // worker threads need to be recreated.
+    this->threadsNeedCleanUp = true;
     return;
   }
 
@@ -2025,6 +2028,8 @@ void SimulationRunner::CreateEntities()
 
   // Store the initial state of the ECM;
   this->initialEntityCompMgr.CopyFrom(this->entityCompMgr);
+  // Store the plugins that go with it
+  this->systemMgr->StoreInitialPlugins();
 
   this->createEntities = false;
   this->entitiesCreated = true;
