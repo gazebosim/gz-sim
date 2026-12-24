@@ -191,3 +191,97 @@ TEST_F(ResetFixture, GZ_UTILS_TEST_DISABLED_ON_WIN32(HandleReset))
     EXPECT_EQ(201u, this->mockSystem->postUpdateCallCount);
   }
 }
+
+/////////////////////////////////////////////////
+/// A reset must not be lost when a pause or play request is received before the
+/// server had a chance to process the reset.
+/// See https://github.com/gazebosim/gz-sim/issues/4456
+TEST_F(ResetFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetThenPauseOrPlaySameIteration))
+{
+  sim::ServerConfig serverConfig;
+  serverConfig.SetSdfFile(common::joinPaths(PROJECT_SOURCE_PATH,
+    "test", "worlds", "reset.sdf"));
+  sim::Server server(serverConfig);
+  server.AddSystem(this->systemPtr);
+
+  unsigned int expectedResets = 0u;
+  for (const bool pause : {true, false})
+  {
+    SCOPED_TRACE(pause ? "reset then pause" : "reset then play");
+
+    ASSERT_TRUE(server.Run(true, 100, false));
+    EXPECT_EQ(expectedResets, this->mockSystem->resetCallCount);
+
+    // The server isn't iterating, so both requests are queued and then
+    // processed together at the end of the next iteration.
+    msgs::WorldControl resetReq;
+    resetReq.set_pause(pause);
+    resetReq.mutable_reset()->set_all(true);
+    ASSERT_NO_FATAL_FAILURE(reset::RequestWorldControl("default", resetReq));
+
+    msgs::WorldControl pauseReq;
+    pauseReq.set_pause(pause);
+    ASSERT_NO_FATAL_FAILURE(reset::RequestWorldControl("default", pauseReq));
+
+    ASSERT_TRUE(server.RunOnce(false));
+    EXPECT_EQ(pause, *server.Paused());
+    EXPECT_EQ(expectedResets, this->mockSystem->resetCallCount);
+
+    // The reset is applied in the following iteration.
+    const auto preUpdateCallCount = this->mockSystem->preUpdateCallCount;
+    ASSERT_TRUE(server.RunOnce(pause));
+    ++expectedResets;
+    EXPECT_EQ(expectedResets, this->mockSystem->resetCallCount);
+    EXPECT_EQ(preUpdateCallCount, this->mockSystem->preUpdateCallCount);
+
+    // It is applied only once.
+    ASSERT_TRUE(server.RunOnce(pause));
+    EXPECT_EQ(expectedResets, this->mockSystem->resetCallCount);
+    EXPECT_EQ(preUpdateCallCount + 1u, this->mockSystem->preUpdateCallCount);
+  }
+}
+
+/////////////////////////////////////////////////
+/// A reset must not be lost when a multi step request is received before the
+/// server had a chance to process the reset, and all the requested steps must
+/// run after the reset.
+/// See https://github.com/gazebosim/gz-sim/issues/4456
+TEST_F(ResetFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetThenMultiStepSameIteration))
+{
+  sim::ServerConfig serverConfig;
+  serverConfig.SetSdfFile(common::joinPaths(PROJECT_SOURCE_PATH,
+    "test", "worlds", "reset.sdf"));
+  sim::Server server(serverConfig);
+  server.AddSystem(this->systemPtr);
+
+  ASSERT_TRUE(server.Run(true, 100, false));
+
+  // The server isn't iterating, so both requests are queued and then processed
+  // together at the end of the next iteration.
+  msgs::WorldControl resetReq;
+  resetReq.set_pause(true);
+  resetReq.mutable_reset()->set_all(true);
+  ASSERT_NO_FATAL_FAILURE(reset::RequestWorldControl("default", resetReq));
+
+  msgs::WorldControl stepReq;
+  stepReq.set_pause(true);
+  stepReq.set_multi_step(10u);
+  ASSERT_NO_FATAL_FAILURE(reset::RequestWorldControl("default", stepReq));
+
+  // One iteration to process the requests, and one to apply the reset.
+  ASSERT_TRUE(server.Run(true, 2, false));
+  EXPECT_EQ(1u, this->mockSystem->resetCallCount);
+  EXPECT_EQ(0u, *server.IterationCount());
+
+  // Simulation pauses after exactly 10 steps.
+  ASSERT_TRUE(server.Run(true, 9, false));
+  EXPECT_EQ(9u, *server.IterationCount());
+  EXPECT_FALSE(*server.Paused());
+
+  ASSERT_TRUE(server.RunOnce(false));
+  EXPECT_EQ(10u, *server.IterationCount());
+  EXPECT_TRUE(*server.Paused());
+  EXPECT_EQ(1u, this->mockSystem->resetCallCount);
+}
