@@ -503,3 +503,24 @@ TEST_F(LevelManagerFixture,
   testSequence(perf1, perf2);
   testSequence(perf2, perf1);
 }
+
+///////////////////////////////////////////////
+/// Check that only models and actors can be performers
+// See: https://github.com/gazebosim/gz-sim/issues/4493
+TEST_F(LevelManagerFixture,
+     GZ_UTILS_TEST_DISABLED_ON_WIN32(SetPerformerInvalidEntity))
+{
+  transport::Node node;
+  for (const std::string name : {"levels", "level1", "perf_box", "sun"})
+  {
+    SCOPED_TRACE(name);
+    msgs::StringMsg req;
+    msgs::Boolean rep;
+    bool result{false};
+    req.set_data(name);
+    EXPECT_TRUE(node.Request("/world/levels/level/set_performer",
+        req, 2000, rep, result));
+    this->RunServer();
+    EXPECT_EQ(2u, this->performerLevels.size());
+  }
+}

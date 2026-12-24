@@ -35,8 +35,11 @@
 
 #include "gz/sim/config.hh"
 #include "gz/sim/Entity.hh"
+#include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/SdfEntityCreator.hh"
 #include "gz/sim/Types.hh"
+#include "gz/sim/components/Name.hh"
+#include "gz/sim/components/World.hh"
 
 namespace gz
 {
@@ -97,13 +100,30 @@ namespace gz
       /// schedule them to be loaded
       public: void ConfigureDefaultLevel();
 
-      /// \brief Find a model or actor by name. Other entities, such as levels,
-      /// performers and links, may have the same name.
+      /// \brief Find a direct child of the world by name and type. Entities of
+      /// other types, such as performers or links, may have the same name.
       /// \param[in] _ecm Entity component manager
-      /// \param[in] _name Name of the model or actor
-      /// \return The entity, or kNullEntity if there isn't one.
-      public: static Entity ModelOrActorByName(
-                  const EntityComponentManager &_ecm, const std::string &_name);
+      /// \param[in] _name Name of the entity
+      /// \param[in] _allowNested True to fall back to a nested entity
+      /// \tparam TypeTs Components that identify the accepted types
+      /// \return The entity, or kNullEntity if there isn't one
+      public: template <typename ...TypeTs>
+              static Entity FindEntity(const EntityComponentManager &_ecm,
+                  const std::string &_name, bool _allowNested = false)
+      {
+        Entity nested{kNullEntity};
+        for (const Entity entity :
+             _ecm.EntitiesByComponents(components::Name(_name)))
+        {
+          if (!(_ecm.EntityHasComponentType(entity, TypeTs::typeId) || ...))
+            continue;
+          if (_ecm.EntityHasComponentType(
+                _ecm.ParentEntity(entity), components::World::typeId))
+            return entity;
+          nested = entity;
+        }
+        return _allowNested ? nested : kNullEntity;
+      }
 
       /// \brief Load entities that have been marked for loading.
       /// \param[in] _namesToLoad List of entity names to load

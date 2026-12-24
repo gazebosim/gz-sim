@@ -378,7 +378,8 @@ void SdfEntityCreator::CreateEntities(const sdf::World *_world,
           const components::PerformerRef *_ref) -> bool
   {
     const Entity parentEntity =
-      LevelManager::ModelOrActorByName(*this->dataPtr->ecm, _ref->Data());
+      LevelManager::FindEntity<components::Model, components::Actor>(
+        *this->dataPtr->ecm, _ref->Data(), true);
     if (parentEntity == kNullEntity)
     {
       // Performers have not been created yet. Try to create the model

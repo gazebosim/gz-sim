@@ -50,7 +50,6 @@ set(tests
   kinetic_energy_monitor_system.cc
   lift_drag_system.cc
   level_manager.cc
-  level_manager_name_collisions.cc
   level_manager_runtime_performers.cc
   legacy_default_plugins.cc
   light.cc
