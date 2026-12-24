@@ -24,6 +24,7 @@
 #include <gz/msgs/stringmsg.pb.h>
 
 #include <algorithm>
+#include <atomic>
 #include <iostream>
 #include <mutex>
 #include <string>
@@ -40,6 +41,7 @@
 #include <gz/plugin/Register.hh>
 #include <gz/rendering/Geometry.hh>
 #include <gz/rendering/Grid.hh>
+#include <gz/rendering/RayQuery.hh>
 #include <gz/rendering/RenderEngine.hh>
 #include <gz/rendering/RenderTypes.hh>
 #include <gz/rendering/RenderingIface.hh>
@@ -60,6 +62,9 @@ namespace gz::sim
 
     /// \brief Handle mouse events
     public: void HandleMouseEvents();
+
+    /// \brief Handle mouse hover events
+    public: void HandleHover();
 
     /// \brief Snaps a point at intervals of a fixed distance. Currently used
     /// to give a snapping behavior when moving models with a mouse.
@@ -134,8 +139,18 @@ namespace gz::sim
     /// \brief User camera
     public: rendering::CameraPtr camera{nullptr};
 
+    /// \brief Cached ray query for picking gizmo axes on hover
+    public: rendering::RayQueryPtr rayQuery{nullptr};
+
     /// \brief True if there are new mouse events to process.
     public: bool mouseDirty{false};
+
+    /// \brief True if there is a new hover event to process.
+    public: bool hoverDirty{false};
+
+    /// \brief True if a hover highlight should be cleared on the render thread
+    /// (e.g. when the cursor leaves the window).
+    public: std::atomic<bool> clearHover{false};
 
     /// \brief Whether the transform gizmo is being dragged.
     public: bool transformActive{false};
@@ -148,6 +163,9 @@ namespace gz::sim
 
     /// \brief Holds the latest mouse event
     public: gz::common::MouseEvent mouseEvent;
+
+    /// \brief Holds the latest hover mouse event
+    public: gz::common::MouseEvent hoverEvent;
 
     /// \brief Holds the latest key event
     public: gz::common::KeyEvent keyEvent;
@@ -350,6 +368,24 @@ bool TransformControl::eventFilter(QObject *_obj, QEvent *_event)
     this->dataPtr->mouseEvent = event->Mouse();
     this->dataPtr->mouseDirty = true;
   }
+  else if (_event->type() == gz::gui::events::HoverOnScene::kType)
+  {
+    auto event =
+        static_cast<gz::gui::events::HoverOnScene *>(_event);
+    this->dataPtr->hoverEvent = event->Mouse();
+    this->dataPtr->hoverDirty = true;
+    this->dataPtr->clearHover = false;
+  }
+  else if (_event->type() == gz::gui::events::MouseLeaveScene::kType)
+  {
+    this->dataPtr->hoverDirty = false;
+    this->dataPtr->clearHover = true;
+  }
+  else if (_event->type() == QEvent::Leave ||
+           _event->type() == QEvent::WindowDeactivate)
+  {
+    this->dataPtr->clearHover = true;
+  }
   else if (_event->type() == gz::gui::events::KeyPressOnScene::kType)
   {
     gz::gui::events::KeyPressOnScene *_e =
@@ -460,6 +496,15 @@ void TransformControlPrivate::HandleTransform()
 
     if (!this->transformControl.Camera())
       this->transformControl.SetCamera(this->camera);
+
+    if (!this->rayQuery)
+      this->rayQuery = this->scene->CreateRayQuery();
+  }
+
+  // clear pending hover updates when switching transform modes
+  if (this->transformMode != this->transformControl.Mode())
+  {
+    this->hoverDirty = false;
   }
 
   // set transform configuration
@@ -480,6 +525,8 @@ void TransformControlPrivate::HandleTransform()
     if (this->transformControl.Active())
       this->transformControl.Stop();
 
+    this->hoverDirty = false;
+    this->clearHover = false;
     this->transformControl.Detach();
   }
   else
@@ -488,6 +535,11 @@ void TransformControlPrivate::HandleTransform()
     this->transformSpace = (this->keyEvent.Shift()) ?
         rendering::TransformSpace::TS_WORLD :
         rendering::TransformSpace::TS_LOCAL;
+    if (this->transformSpace != this->transformControl.Space() &&
+        !this->transformControl.Active())
+    {
+      this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+    }
     this->transformControl.SetTransformSpace(
         this->transformSpace);
   }
@@ -495,7 +547,17 @@ void TransformControlPrivate::HandleTransform()
   // update gizmo visual
   this->transformControl.Update();
 
+  const math::Vector3d prevAxis = this->transformControl.ActiveAxis();
+  const math::Vector3d prevHoveredAxis = this->transformControl.HoveredAxis();
+
   this->HandleMouseEvents();
+  this->HandleHover();
+
+  if (this->transformControl.ActiveAxis() != prevAxis ||
+      this->transformControl.HoveredAxis() != prevHoveredAxis)
+  {
+    this->transformControl.Update();
+  }
 
   if (this->sendBlockOrbit)
   {
@@ -542,7 +604,9 @@ void TransformControlPrivate::HandleMouseEvents()
           this->sendBlockOrbit = true;
           // start the transform process
           this->transformControl.SetActiveAxis(axis);
+          this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
           this->transformControl.Start();
+          this->hoverDirty = false;
           if (this->transformControl.Node())
           {
             this->transformControl.Node()->SetUserData(
@@ -551,10 +615,17 @@ void TransformControlPrivate::HandleMouseEvents()
         }
         else
         {
+          this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+          this->hoverDirty = false;
           this->blockOrbit = false;
           this->sendBlockOrbit = true;
           return;
         }
+      }
+      else
+      {
+        this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+        this->hoverDirty = false;
       }
     }
     else if (this->mouseEvent.Type() == gz::common::MouseEvent::RELEASE)
@@ -609,6 +680,11 @@ void TransformControlPrivate::HandleMouseEvents()
         }
 
         this->transformControl.Stop();
+        if (this->mouseEvent.Buttons() == 0)
+        {
+          this->hoverEvent = this->mouseEvent;
+          this->hoverDirty = true;
+        }
       }
       // Select entity
       else if (!this->mouseEvent.Dragging())
@@ -653,12 +729,16 @@ void TransformControlPrivate::HandleMouseEvents()
 
               if (topClickedNode == topClickedVisual)
               {
+                this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+                this->hoverDirty = false;
                 this->transformControl.Attach(topClickedVisual);
                 topClickedVisual->SetUserData(
                   "pause-update", static_cast<int>(1));
               }
               else
               {
+                this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+                this->hoverDirty = false;
                 this->transformControl.Detach();
                 topClickedVisual->SetUserData(
                   "pause-update", static_cast<int>(0));
@@ -671,6 +751,20 @@ void TransformControlPrivate::HandleMouseEvents()
       }
     }
   }
+  else if (this->mouseEvent.Type() == gz::common::MouseEvent::PRESS &&
+           !this->transformControl.Active())
+  {
+    this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+    this->hoverDirty = false;
+  }
+
+  if (this->mouseEvent.Type() == common::MouseEvent::MOVE &&
+      this->mouseEvent.Dragging() && !this->transformControl.Active())
+  {
+    this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+    this->hoverDirty = false;
+  }
+
   if (this->mouseEvent.Type() == common::MouseEvent::MOVE
       && this->transformControl.Active())
   {
@@ -813,6 +907,62 @@ void TransformControlPrivate::HandleMouseEvents()
       this->transformControl.Scale(scale);
     }
   }
+}
+
+/////////////////////////////////////////////////
+void TransformControlPrivate::HandleHover()
+{
+  // handle pending clear hover event
+  if (this->clearHover.exchange(false))
+  {
+    this->hoverDirty = false;
+    this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+    return;
+  }
+
+  if (!this->hoverDirty)
+    return;
+  this->hoverDirty = false;
+
+  if (!this->scene || !this->camera || !this->transformControl.Node() ||
+      this->transformControl.Active() ||
+      this->transformMode == rendering::TransformMode::TM_NONE)
+  {
+    return;
+  }
+
+  // guard against held mouse buttons
+  if (this->hoverEvent.Buttons() != 0)
+  {
+    this->transformControl.SetHoveredAxis(math::Vector3d::Zero);
+    return;
+  }
+
+  // query object id at mouse position using the cached ray query
+  math::Vector3d axis = math::Vector3d::Zero;
+  if (this->rayQuery)
+  {
+    const double width = static_cast<double>(this->camera->ImageWidth());
+    const double height = static_cast<double>(this->camera->ImageHeight());
+    if (width > 0.0 && height > 0.0)
+    {
+      const double nx = 2.0 * this->hoverEvent.Pos().X() / width - 1.0;
+      const double ny = 1.0 - 2.0 * this->hoverEvent.Pos().Y() / height;
+      this->rayQuery->SetFromCamera(this->camera, math::Vector2d(nx, ny));
+      const rendering::RayQueryResult result = this->rayQuery->ClosestPoint();
+      // Match BaseScene::VisualAt(): check objectId directly instead of
+      // `if (result)` (distance > 0) because Ogre2's selection buffer can
+      // return a NaN depth/distance for semi-transparent gizmo visuals when
+      // there is no opaque geometry behind them.
+      if (result.objectId > 0u)
+      {
+        // query transform control to find which axis (if any) is under the mouse
+        axis = this->transformControl.AxisById(result.objectId);
+      }
+    }
+  }
+
+  this->transformControl.SetHoveredAxis(axis);
 }
 
 /////////////////////////////////////////////////
