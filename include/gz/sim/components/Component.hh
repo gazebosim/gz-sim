@@ -273,6 +273,10 @@ namespace components
   template <typename UniqueTag, typename... Traits>
   struct Tag : Traits...
   {
+    static_assert(sizeof...(Traits) > 0 &&
+        ((std::is_base_of_v<NoSerialize, Traits> ||
+          std::is_base_of_v<NoClone, Traits>) && ...),
+        "Use Tag<class UniqueTag, Trait...> with traits known to gz-sim");
   };
 }
 

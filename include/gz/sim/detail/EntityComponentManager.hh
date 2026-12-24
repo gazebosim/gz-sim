@@ -17,6 +17,7 @@
 #ifndef GZ_SIM_DETAIL_ENTITYCOMPONENTMANAGER_HH_
 #define GZ_SIM_DETAIL_ENTITYCOMPONENTMANAGER_HH_
 
+#include <cstddef>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -31,6 +32,53 @@
 #include <gz/math/Helpers.hh>
 
 #include "gz/sim/EntityComponentManager.hh"
+
+// Compute EnTT group IDs from each storage element's entt::type_hash
+// (Component::typeId) instead of hashing __PRETTY_FUNCTION__, preventing
+// collisions between components defined in anonymous namespaces across
+// translation units.
+// TODO(luca-della-vedova) Remove this specialization once
+// https://github.com/skypjack/entt/pull/1361 is merged and released and the
+// vendored EnTT copy is updated.
+namespace entt
+{
+template <typename... Owned, typename... Get, typename... Exclude>
+struct type_hash<
+    basic_group<owned_t<Owned...>, get_t<Get...>, exclude_t<Exclude...>>>
+{
+  [[nodiscard]] static constexpr id_type value() noexcept
+  {
+    using params = internal::fnv_1a_params<>;
+    id_type result = params::offset;
+
+    const auto mix = [&result](const id_type _hash) noexcept
+    {
+      for (std::size_t pos{}; pos < sizeof(id_type); ++pos)
+      {
+        result = (result ^ static_cast<id_type>(
+            (_hash >> (pos * 8u)) & 0xFFu)) * params::prime;
+      }
+    };
+
+    mix(static_cast<id_type>(sizeof...(Owned)));
+    (mix(entt::type_hash<
+        std::remove_const_t<typename Owned::element_type>>::value()), ...);
+    mix(static_cast<id_type>(sizeof...(Get)));
+    (mix(entt::type_hash<
+        std::remove_const_t<typename Get::element_type>>::value()), ...);
+    mix(static_cast<id_type>(sizeof...(Exclude)));
+    (mix(entt::type_hash<
+        std::remove_const_t<typename Exclude::element_type>>::value()), ...);
+
+    return result;
+  }
+
+  [[nodiscard]] constexpr operator id_type() const noexcept
+  {
+    return value();
+  }
+};
+}  // namespace entt
 
 namespace gz
 {

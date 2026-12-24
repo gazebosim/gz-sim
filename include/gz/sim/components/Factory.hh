@@ -447,17 +447,12 @@ namespace components
     /// \param[in] _typeId Component type ID to check.
     /// \return True if registered and the component has the trait.
     public: template <typename Trait>
-    bool HasTrait(ComponentTypeId _typeId) const
+    static bool HasTrait(ComponentTypeId _typeId)
     {
       constexpr uint32_t bit = TraitBit<Trait>();
-      if constexpr (bit == 0u)
-      {
-        return false;
-      }
-      else
-      {
-        return (TraitFlags(_typeId) & bit) != 0u;
-      }
+      static_assert(bit != 0u,
+          "Use HasTrait<Trait> with a trait known to gz-sim");
+      return (TraitFlags(_typeId) & bit) != 0u;
     }
 
     /// \brief Get a component's type name given its type ID.

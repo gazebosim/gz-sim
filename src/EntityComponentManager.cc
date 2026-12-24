@@ -504,7 +504,7 @@ Entity EntityComponentManager::CloneImpl(Entity _entity, Entity _parent,
     if ((type == components::Name::typeId) ||
         (type == components::ParentEntity::typeId) ||
         (type == components::Namespace::typeId) ||
-        components::Factory::Instance()->HasTrait<components::NoClone>(type))
+        components::Factory::HasTrait<components::NoClone>(type))
       continue;
 
     auto originalComp = this->ComponentImplementation(_entity, type);
@@ -738,8 +738,7 @@ bool EntityComponentManager::RemoveComponent(
 
   storage->remove(_entity);
 
-  if (components::Factory::Instance()->HasTrait<components::NoSerialize>(
-          _typeId))
+  if (components::Factory::HasTrait<components::NoSerialize>(_typeId))
   {
     return true;
   }
@@ -1293,8 +1292,7 @@ void EntityComponentManager::AddEntityToMessage(msgs::SerializedState &_msg,
 
   for (const auto& type : this->ComponentTypes(_entity)) {
     if ((!_types.empty() && _types.find(type) == _types.end()) ||
-        components::Factory::Instance()->HasTrait<components::NoSerialize>(
-            type))
+        components::Factory::HasTrait<components::NoSerialize>(type))
     {
       continue;
     }
@@ -1348,8 +1346,7 @@ void EntityComponentManager::AddEntityToMessage(msgs::SerializedStateMap &_msg,
   // set is empty
   for (const auto& type : this->ComponentTypes(_entity)) {
     if ((!_types.empty() && _types.find(type) == _types.end()) ||
-        components::Factory::Instance()->HasTrait<components::NoSerialize>(
-            type))
+        components::Factory::HasTrait<components::NoSerialize>(type))
     {
       continue;
     }
@@ -1776,7 +1773,7 @@ void EntityComponentManager::SetChanged(
     const Entity _entity, const ComponentTypeId _type,
     sim::ComponentState _c)
 {
-  if (components::Factory::Instance()->HasTrait<components::NoSerialize>(_type))
+  if (components::Factory::HasTrait<components::NoSerialize>(_type))
   {
     return;
   }
@@ -1924,7 +1921,7 @@ void EntityComponentManagerPrivate::CopyComponents(const Entity &_entity,
       _fromRegistry, _entity);
   for (const auto [typeId, fromStorage] : fromHandle.storage())
   {
-    if (components::Factory::Instance()->HasTrait<components::NoClone>(typeId))
+    if (components::Factory::HasTrait<components::NoClone>(typeId))
       continue;
 
     auto* toStorage = this->registry.storage(typeId);

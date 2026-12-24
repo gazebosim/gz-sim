@@ -4107,6 +4107,70 @@ TEST_P(EntityComponentManagerFixture,
   EXPECT_TRUE(manager.HasRemovedComponents());
 }
 
+/////////////////////////////////////////////////
+// TODO(luca-della-vedova) Remove this EnTT-specific test once
+// https://github.com/skypjack/entt/pull/1361 is merged and released, the
+// vendored EnTT copy is updated, and the entt::type_hash<basic_group>
+// specialization is removed from detail/EntityComponentManager.hh.
+TEST_P(EntityComponentManagerFixture, EnttGroupIdUsesComponentTypeHash)
+{
+  using StorageA = entt::basic_storage<PrivateIntComponent, Entity>;
+  using StorageB = entt::basic_storage<IntComponent, Entity>;
+  using GroupMutable = entt::basic_group<
+      entt::owned_t<>, entt::get_t<StorageA, StorageB>, entt::exclude_t<>>;
+  using GroupConst = entt::basic_group<
+      entt::owned_t<>,
+      entt::get_t<const StorageA, const StorageB>,
+      entt::exclude_t<>>;
+
+  // Compute expected FNV-1a hash from Component::typeId values.
+  using params = entt::internal::fnv_1a_params<>;
+  entt::id_type expected = params::offset;
+  auto mix = [&expected](const entt::id_type _hash)
+  {
+    for (std::size_t pos = 0; pos < sizeof(entt::id_type); ++pos)
+    {
+      expected = (expected ^ static_cast<entt::id_type>(
+          (_hash >> (pos * 8u)) & 0xFFu)) * params::prime;
+    }
+  };
+  mix(0u);
+  mix(2u);
+  mix(PrivateIntComponent::typeId);
+  mix(IntComponent::typeId);
+  mix(0u);
+
+  EXPECT_EQ(expected, GroupMutable::group_id());
+  EXPECT_EQ(expected, GroupConst::group_id());
+
+  // Verify multi-component Each() works before and after group creation.
+  Entity e1 = manager.CreateEntity();
+  manager.CreateComponent(e1, PrivateIntComponent(42));
+  manager.CreateComponent(e1, IntComponent(7));
+
+  int sumBefore = 0;
+  manager.Each<PrivateIntComponent, IntComponent>(
+      [&](const Entity &, const PrivateIntComponent *_p,
+          const IntComponent *_i)
+      {
+        sumBefore += _p->Data() + _i->Data();
+        return true;
+      });
+  EXPECT_EQ(49, sumBefore);
+
+  manager.CreatePendingGroups();
+
+  int sumAfter = 0;
+  manager.Each<PrivateIntComponent, IntComponent>(
+      [&](const Entity &, const PrivateIntComponent *_p,
+          const IntComponent *_i)
+      {
+        sumAfter += _p->Data() + _i->Data();
+        return true;
+      });
+  EXPECT_EQ(49, sumAfter);
+}
+
 // Run multiple times. We want to make sure that static globals don't cause
 // problems.
 INSTANTIATE_TEST_SUITE_P(EntityComponentManagerRepeat,

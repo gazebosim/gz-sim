@@ -51,10 +51,29 @@ using namespace systems;
 
 namespace
 {
+/// \brief Private component data holding a gz-sensors IMU instance and its
+/// owning ImuPrivate instance.
+struct ImuSensorData
+{
+  /// \brief Sensor instance, or nullptr if creation failed.
+  std::shared_ptr<sensors::ImuSensor> sensor;
+
+  /// \brief System instance that created and owns this sensor.
+  const ImuPrivate *owner{nullptr};
+
+  /// \brief Equality operator required by components::Component.
+  /// \param[in] _other Other data to compare against.
+  /// \return True if both sensor and owner pointers match.
+  bool operator==(const ImuSensorData &_other) const
+  {
+    return this->sensor == _other.sensor && this->owner == _other.owner;
+  }
+};
+
 /// \brief Private component that holds the gz-sensors IMU instance for an
 /// entity.
 using ImuSensor = components::Component<
-    std::shared_ptr<sensors::ImuSensor>,
+    ImuSensorData,
     components::Tag<class ImuSensorTag, components::PrivateTag>>;
 GZ_SIM_REGISTER_COMPONENT("gz_sim_systems_imu.ImuSensor", ImuSensor)
 }  // namespace
@@ -81,12 +100,14 @@ class gz::sim::systems::ImuPrivate
                       const EntityComponentManager &_ecm);
 
   /// \brief Create sensor
-  /// \param[in] _ecm Mutable reference to ECM.
+  /// \param[in] _ecm Immutable reference to ECM.
   /// \param[in] _entity Entity of the IMU
   /// \param[in] _imu IMU component.
   /// \param[in] _parent Parent entity component.
-  public: void AddSensor(
-    EntityComponentManager &_ecm,
+  /// \return ImuSensor component holding the created sensor, or nullptr on
+  /// failure.
+  public: ImuSensor AddSensor(
+    const EntityComponentManager &_ecm,
     const Entity _entity,
     const components::Imu *_imu,
     const components::ParentEntity *_parent);
@@ -130,8 +151,8 @@ void Imu::PostUpdate(const UpdateInfo &_info,
 }
 
 //////////////////////////////////////////////////
-void ImuPrivate::AddSensor(
-  EntityComponentManager &_ecm,
+ImuSensor ImuPrivate::AddSensor(
+  const EntityComponentManager &_ecm,
   const Entity _entity,
   const components::Imu *_imu,
   const components::ParentEntity *_parent)
@@ -141,7 +162,7 @@ void ImuPrivate::AddSensor(
   if (nullptr == gravity)
   {
     gzerr << "World missing gravity." << std::endl;
-    return;
+    return ImuSensor(ImuSensorData{nullptr, this});
   }
 
   // create sensor
@@ -162,7 +183,7 @@ void ImuPrivate::AddSensor(
   {
     gzerr << "Failed to create sensor [" << sensorScopedName << "]"
            << std::endl;
-    return;
+    return ImuSensor(ImuSensorData{nullptr, this});
   }
 
   // set sensor parent
@@ -208,8 +229,7 @@ void ImuPrivate::AddSensor(
         data.ImuSensor()->OrientationEnabled());
   }
 
-  _ecm.CreateComponent(_entity, components::SensorTopic(sensor->Topic()));
-  _ecm.CreateComponent(_entity, ImuSensor(std::move(sensor)));
+  return ImuSensor(ImuSensorData{std::move(sensor), this});
 }
 
 //////////////////////////////////////////////////
@@ -234,7 +254,13 @@ void ImuPrivate::CreateSensors(EntityComponentManager &_ecm)
       {
         if (_ecm.Component<ImuSensor>(_entity))
           return true;
-        this->AddSensor(_ecm, _entity, _imu, _parent);
+        auto imuSensor = this->AddSensor(_ecm, _entity, _imu, _parent);
+        if (imuSensor.Data().sensor)
+        {
+          _ecm.CreateComponent(_entity,
+              components::SensorTopic(imuSensor.Data().sensor->Topic()));
+        }
+        _ecm.CreateComponent(_entity, imuSensor);
         return true;
       });
 }
@@ -259,12 +285,14 @@ void ImuPrivate::Update(const UpdateInfo &_info,
         const components::AngularVelocity *_angularVel,
         const components::LinearAcceleration *_linearAccel)->bool
       {
-        const auto &sensor = _imuSensor->Data();
-        if (sensor->NextDataUpdateTime() > _info.simTime ||
-            !sensor->HasConnections())
+        const auto &data = _imuSensor->Data();
+        if (!data.sensor || data.owner != this ||
+            data.sensor->NextDataUpdateTime() > _info.simTime ||
+            !data.sensor->HasConnections())
         {
           return true;
         }
+        const auto &sensor = data.sensor;
 
         const auto &imuWorldPose = _worldPose->Data();
         sensor->SetWorldPose(imuWorldPose);
