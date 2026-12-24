@@ -214,8 +214,9 @@ SimulationRunner::SimulationRunner(const sdf::World &_world,
   }
   else
   {
-    this->updatePeriod = std::chrono::nanoseconds(
-        static_cast<int>(this->stepSize.count() / this->desiredRtf));
+    this->updatePeriod =
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+        this->stepSize / this->desiredRtf);
   }
 
   // Epoch
@@ -568,8 +569,9 @@ void SimulationRunner::UpdatePhysicsParams()
     if (newRTF > 0.0)
     {
       this->desiredRtf = newRTF;
-      this->updatePeriod = std::chrono::nanoseconds(
-          static_cast<int>(this->stepSize.count() / this->desiredRtf));
+      this->updatePeriod =
+          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+          this->stepSize / this->desiredRtf);
       physicsComp->Data().SetRealTimeFactor(newRTF);
       updated = true;
     }

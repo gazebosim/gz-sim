@@ -54,6 +54,7 @@
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/ParentEntity.hh"
 #include "gz/sim/components/ParentLinkName.hh"
+#include "gz/sim/components/PhysicsCmd.hh"
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/Sensor.hh"
 #include "gz/sim/components/Visual.hh"
@@ -1069,6 +1070,36 @@ TEST_P(SimulationRunnerTest, CreateJointEntities)
     });
 
   EXPECT_EQ(8u, jointTypes.size());
+}
+
+/////////////////////////////////////////////////
+TEST_P(SimulationRunnerTest, LongUpdatePeriod)
+{
+  sdf::Root root;
+  auto errors = root.LoadSdfString(
+      "<sdf version='1.9'>"
+      "  <world name='slow'>"
+      "    <physics name='default' type='ignored'>"
+      "      <max_step_size>0.05</max_step_size>"
+      "      <real_time_factor>0.01</real_time_factor>"
+      "    </physics>"
+      "  </world>"
+      "</sdf>");
+  ASSERT_TRUE(errors.empty());
+  ASSERT_EQ(1u, root.WorldCount());
+
+  auto systemLoader = std::make_shared<SystemLoader>();
+  SimulationRunner runner(*root.WorldByIndex(0), systemLoader);
+  EXPECT_EQ(5s, runner.UpdatePeriod());
+
+  auto &ecm = runner.EntityCompMgr();
+  auto world = ecm.EntityByComponents(World());
+  ASSERT_NE(kNullEntity, world);
+  msgs::Physics cmd;
+  cmd.set_real_time_factor(0.02);
+  ecm.CreateComponent(world, PhysicsCmd(cmd));
+  runner.UpdatePhysicsParams();
+  EXPECT_EQ(2500ms, runner.UpdatePeriod());
 }
 
 /////////////////////////////////////////////////
