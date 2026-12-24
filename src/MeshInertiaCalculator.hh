@@ -135,12 +135,19 @@ namespace gz
       };
 
       /// \brief Copy the global parser config and register the mesh inertia
-      /// calculator, so auto inertials of mesh collisions are computed.
+      /// calculator. Auto inertials are not computed during load; call
+      /// sdf::Root::ResolveAutoInertials with this config afterwards. A
+      /// collision whose inertia can't be computed gets the default inertial.
       /// \return Parser config with the mesh inertia calculator registered.
       inline sdf::ParserConfig MeshInertiaParserConfig()
       {
+        using sdf::CalculateInertialFailurePolicyType;
         auto config = sdf::ParserConfig::GlobalConfig();
         config.RegisterCustomInertiaCalc(MeshInertiaCalculator{});
+        config.SetCalculateInertialConfiguration(
+          sdf::ConfigureResolveAutoInertials::SKIP_CALCULATION_IN_LOAD);
+        config.SetCalculateInertialFailurePolicy(
+          CalculateInertialFailurePolicyType::WARN_AND_USE_DEFAULT_INERTIAL);
         return config;
       }
     }
