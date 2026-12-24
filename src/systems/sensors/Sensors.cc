@@ -19,10 +19,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include <gz/common/Profiler.hh>
 #include <gz/plugin/Register.hh>
@@ -512,6 +514,28 @@ void SensorsPrivate::RunOnce()
     {
       // publish data
       GZ_PROFILE("RunOnce");
+      // Experimental (GZ_PIPELINED_READBACK): render every due camera first,
+      // each starting the readback of its frame; the update pass then only
+      // waits for and copies the frames, so the GPU copies one while the
+      // next camera renders.
+      static const bool kPipelined =
+          std::getenv("GZ_PIPELINED_READBACK") != nullptr;
+      if (kPipelined)
+      {
+        GZ_PROFILE("PrepareRender");
+        std::vector<sensors::SensorId> ids;
+        {
+          std::unique_lock<std::mutex> lk(this->sensorsMutex);
+          ids.assign(this->sensorIds.begin(), this->sensorIds.end());
+        }
+        for (auto id : ids)
+        {
+          auto camera = dynamic_cast<sensors::CameraSensor *>(
+              this->sensorManager.Sensor(id));
+          if (camera)
+            camera->PrepareRender(this->updateTimeApplied);
+        }
+      }
       this->sensorManager.RunOnce(this->updateTimeApplied);
       this->eventManager->Emit<events::Render>();
       this->eventManager->Emit<events::OnDemandRender>();
