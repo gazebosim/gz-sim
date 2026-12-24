@@ -15,7 +15,12 @@
  *
 */
 
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -80,6 +85,9 @@ struct SetWorldState
 {
   /// \brief World state
   gz::sensors::WorldState worldState;
+
+  /// \brief Simulation time of the iteration the world state is from
+  std::chrono::steady_clock::duration simTime{0};
 };
 
 /// \brief A request for an environmental data update for sensors.
@@ -119,8 +127,13 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   public: gz::rendering::VisualPtr FindEntityVisual(
     gz::rendering::ScenePtr _scene, gz::sim::Entity _entity);
 
-  /// \brief Overload to handle sensor creation requests.
+  /// \brief Overload to handle sensor creation requests. Reports the
+  /// outcome to the simulation thread, in creationResults.
   public: void Handle(requests::CreateSensor _request);
+
+  /// \brief Create a sensor.
+  /// \return True if the sensor was created.
+  public: bool Create(requests::CreateSensor &_request);
 
   /// \brief Overload to handle sensor destruction requests.
   public: void Handle(requests::DestroySensor _request);
@@ -130,6 +143,15 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
 
   /// \brief Overload to handle environment data update requests.
   public: void Handle(requests::SetEnvironmentalData _request);
+
+  /// \brief Take the world state for a frame from the queue: the newest
+  /// one that is not newer than the frame. Older ones are dropped, newer
+  /// ones are kept for the frames of their own iterations.
+  /// Call it with requestsMutex locked.
+  /// \param[in] _frameTime Simulation time of the frame, see Scene::Time
+  /// \return The world state, if there is one for the frame
+  public: std::optional<requests::SetWorldState> TakeWorldState(
+      const std::chrono::steady_clock::duration &_frameTime);
 
   /// \brief Implementation for Configure() hook.
   public: void DoConfigure(
@@ -189,6 +211,19 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   /// \brief Entities of known sensors (in simulation thread)
   public: std::unordered_set<gz::sim::Entity> knownSensorEntities;
 
+  /// \brief Entities of sensors whose creation the rendering thread has not
+  /// reported yet (in simulation thread)
+  public: std::unordered_set<gz::sim::Entity> awaitedCreations;
+
+  /// \brief Entities of sensors the rendering thread created (in simulation
+  /// thread)
+  public: std::unordered_set<gz::sim::Entity> createdSensors;
+
+  /// \brief Outcome of each creation request handled by the rendering
+  /// thread, true if the sensor was created, for the simulation thread to
+  /// take. Protected by requestsMutex.
+  public: std::vector<std::pair<gz::sim::Entity, bool>> creationResults;
+
   /// \brief Sensor ID per sensor entity mapping in rendering thread
   public: std::unordered_map<
     gz::sim::Entity, gz::sensors::SensorId> sensorIdPerEntity;
@@ -206,8 +241,19 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   /// thread.
   public: std::vector<requests::SomeRequest> queuedRequests;
 
-  /// \brief SetWorldState requests queue, popped by the rendering thread.
-  public: std::vector<requests::SomeRequest> queuedSetWorldRequests;
+  /// \brief SetWorldState requests queue, in simulation time order, popped
+  /// by the rendering thread.
+  public: std::vector<requests::SetWorldState> queuedSetWorldRequests;
+
+  /// \brief Simulation time of the iteration for which a frame was asked
+  /// for in DoPreUpdate, while that iteration's DoPostUpdate, which queues
+  /// the world state for the frame, has not finished. Protected by
+  /// requestsMutex.
+  public: std::optional<std::chrono::steady_clock::duration>
+      awaitedPostUpdateTime;
+
+  /// \brief Notified when DoPostUpdate clears awaitedPostUpdateTime.
+  public: std::condition_variable postUpdateDone;
 
   /// \brief Flag for pending (ie. queued) requests.
   public: std::atomic<bool> pendingRequests{false};
@@ -218,10 +264,12 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   /// \brief Flag for
   public: bool needsUpdate{false};
 
-  /// \brief Current simulation time.
+  /// \brief Simulation time of the last world state applied (in rendering
+  /// thread).
   public: std::chrono::steady_clock::duration simTime{0};
 
-  /// \brief Current simulation time.
+  /// \brief Simulation time at which the next DVL sensor is due; max while
+  /// no sensor has been updated.
   public: std::chrono::steady_clock::duration nextUpdateTime{
     std::chrono::steady_clock::duration::max()};
 
@@ -240,16 +288,20 @@ void DopplerVelocityLogSystem::Implementation::DoConfigure(
     gz::sim::EntityComponentManager &,
     gz::sim::EventManager &_eventMgr)
 {
+  // DVL sensors ask for the frames that they need with ForceRender in
+  // DoPreUpdate. Connecting to the on-demand render events instead of
+  // PreRender, Render and PostRender keeps the Sensors system from rendering
+  // on every iteration for them.
   this->preRenderConn =
-      _eventMgr.Connect<gz::sim::events::PreRender>(
+      _eventMgr.Connect<gz::sim::events::OnDemandPreRender>(
           std::bind(&Implementation::OnPreRender, this));
 
   this->renderConn =
-      _eventMgr.Connect<gz::sim::events::Render>(
+      _eventMgr.Connect<gz::sim::events::OnDemandRender>(
           std::bind(&Implementation::OnRender, this));
 
   this->postRenderConn =
-      _eventMgr.Connect<gz::sim::events::PostRender>(
+      _eventMgr.Connect<gz::sim::events::OnDemandPostRender>(
           std::bind(&Implementation::OnPostRender, this));
 
   this->renderTeardownConn =
@@ -261,7 +313,7 @@ void DopplerVelocityLogSystem::Implementation::DoConfigure(
 
 //////////////////////////////////////////////////
 void DopplerVelocityLogSystem::Implementation::DoPreUpdate(
-  const gz::sim::UpdateInfo &,
+  const gz::sim::UpdateInfo &_info,
   gz::sim::EntityComponentManager &_ecm)
 {
   // Read the world's environmental data whenever it changes, not only
@@ -342,8 +394,57 @@ void DopplerVelocityLogSystem::Implementation::DoPreUpdate(
           sdf, _entity, _parent->Data(), parentName->Data()});
 
       this->knownSensorEntities.insert(_entity);
+      this->awaitedCreations.insert(_entity);
       return true;
     });
+
+  // What the rendering thread created, or failed to create
+  {
+    std::lock_guard<std::mutex> lock(this->requestsMutex);
+    for (const auto &[entity, created] : this->creationResults)
+    {
+      // Removed meanwhile: nothing to track
+      if (this->awaitedCreations.erase(entity) > 0u && created)
+        this->createdSensors.insert(entity);
+    }
+    this->creationResults.clear();
+  }
+
+  // Ask for a frame here and not in DoPostUpdate: the Sensors system
+  // decides whether to render in this iteration in its PostUpdate, which may
+  // run before ours or in parallel with it, while all PreUpdate calls are
+  // done by then.
+  std::lock_guard<std::mutex> timeLock(this->timeMutex);
+  const bool sensorsDue =
+      !_info.paused && this->nextUpdateTime <= _info.simTime;
+  // From a creation request until the rendering thread has handled it and,
+  // if it created the sensor, updated it once, ask for a frame on every
+  // iteration, like the Sensors system does for its own sensors: until then
+  // nextUpdateTime is unknown here, so DoPreUpdate can't tell when the sensor
+  // is due, and the frames keep the simulation in step with the rendering
+  // thread, which takes a long frame to create the sensor. A sensor that
+  // could not be created asks for nothing.
+  const bool sensorsPending = !this->awaitedCreations.empty() ||
+      (!this->createdSensors.empty() &&
+       this->nextUpdateTime == std::chrono::steady_clock::duration::max());
+  if (sensorsDue || sensorsPending || !this->perStepRequests.empty() ||
+      this->pendingRequests)
+  {
+    // The frame can start before our DoPostUpdate has queued the world
+    // state for it; OnPreRender waits for it. Not while paused: the wait
+    // tells iterations apart by their simulation time, which paused
+    // iterations share, so the frame of one would wait for the DoPostUpdate
+    // of the next, which runs after the Sensors system has waited for that
+    // frame. A paused iteration doesn't move the world in time anyway.
+    if (!_info.paused)
+    {
+      std::lock_guard<std::mutex> lock(this->requestsMutex);
+      this->awaitedPostUpdateTime = _info.simTime;
+    }
+    // this is a non-blocking call that force render to occur in the next
+    // render iteration in the render thread
+    this->eventMgr->Emit<gz::sim::events::ForceRender>();
+  }
 }
 
 //////////////////////////////////////////////////
@@ -360,17 +461,25 @@ void DopplerVelocityLogSystem::Implementation::DoPostUpdate(
         this->perStepRequests.push_back(
             requests::DestroySensor{_entity});
         this->knownSensorEntities.erase(_entity);
+        this->awaitedCreations.erase(_entity);
+        this->createdSensors.erase(_entity);
       }
       return true;
     });
 
   std::lock_guard<std::mutex> timeLock(this->timeMutex);
 
+  // With no sensor left, none is due: the last one's due time would ask for
+  // a frame on every iteration. The rendering thread, once it has destroyed
+  // the sensors, finds none due either.
+  if (this->knownSensorEntities.empty())
+    this->nextUpdateTime = std::chrono::steady_clock::duration::max();
+
   if (!this->perStepRequests.empty() || (
         !_info.paused && this->nextUpdateTime <= _info.simTime))
   {
-    this->simTime = _info.simTime;
     requests::SetWorldState request;
+    request.simTime = _info.simTime;
     auto component = _ecm.Component<
       gz::sim::components::SphericalCoordinates
     >(gz::sim::worldEntity(_ecm));
@@ -404,20 +513,30 @@ void DopplerVelocityLogSystem::Implementation::DoPostUpdate(
           std::make_move_iterator(this->perStepRequests.end()));
       this->perStepRequests.clear();
 
-      // keep a queue size of 1 for set world state
-      // this avoids setting the world state in gz-sensors multiple times
-      // before render update takes place
-      this->queuedSetWorldRequests.clear();
-      this->queuedSetWorldRequests.push_back(std::move(request));
+      // Keep the world states in simulation time order, one per iteration
+      // at most: drop those that are not older than this one (the same
+      // iteration while paused, or from before a reset). Each frame takes
+      // the one of its own iteration, see TakeWorldState.
+      auto &states = this->queuedSetWorldRequests;
+      states.erase(std::remove_if(states.begin(), states.end(),
+          [&](const requests::SetWorldState &_state)
+          {
+            return _state.simTime >= request.simTime;
+          }), states.end());
+      states.push_back(std::move(request));
     }
 
     this->pendingRequests = true;
     this->pendingSetWorldRequests = true;
-
-    // this is a non-blocking call that force render to occur in the next
-    // render iteration in the render thread
-    this->eventMgr->Emit<gz::sim::events::ForceRender>();
   }
+
+  // A frame asked for in DoPreUpdate may be waiting for this, see
+  // OnPreRender.
+  {
+    std::lock_guard<std::mutex> lock(this->requestsMutex);
+    this->awaitedPostUpdateTime.reset();
+  }
+  this->postUpdateDone.notify_all();
 }
 
 //////////////////////////////////////////////////
@@ -444,6 +563,15 @@ gz::rendering::VisualPtr
 void DopplerVelocityLogSystem::Implementation::Handle(
     requests::CreateSensor _request)
 {
+  const bool created = this->Create(_request);
+  std::lock_guard<std::mutex> lock(this->requestsMutex);
+  this->creationResults.emplace_back(_request.entity, created);
+}
+
+//////////////////////////////////////////////////
+bool DopplerVelocityLogSystem::Implementation::Create(
+    requests::CreateSensor &_request)
+{
   auto *sensor =
       this->sensorManager.CreateSensor<
           gz::sensors::DopplerVelocityLog>(_request.sdf);
@@ -452,7 +580,7 @@ void DopplerVelocityLogSystem::Implementation::Handle(
     gzerr << "Failed to create sensor "
            << "[" << _request.sdf.Name() << "]"
            << std::endl;
-    return;
+    return false;
   }
 
   sensor->SetEntity(_request.entity);
@@ -484,7 +612,7 @@ void DopplerVelocityLogSystem::Implementation::Handle(
              << "[" << _request.sdf.Name() << "]"
              << std::endl;
     }
-    return;
+    return false;
   }
   for (auto renderingSensor : sensor->RenderingSensors())
   {
@@ -496,6 +624,7 @@ void DopplerVelocityLogSystem::Implementation::Handle(
 
   // Force (first) sensor update
   this->needsUpdate = true;
+  return true;
 }
 
 //////////////////////////////////////////////////
@@ -528,6 +657,7 @@ void DopplerVelocityLogSystem::Implementation::Handle(
 void DopplerVelocityLogSystem::Implementation::Handle(
     requests::SetWorldState _request)
 {
+  this->simTime = _request.simTime;
   this->latestWorldState = std::move(_request.worldState);
   for (const auto& [_, sensorId] : this->sensorIdPerEntity)
   {
@@ -562,36 +692,61 @@ void DopplerVelocityLogSystem::Implementation::OnPreRender()
     this->scene = gz::rendering::sceneFromFirstRenderEngine();
   }
 
-  if (this->pendingRequests.exchange(false))
+  // The scene time is the simulation time of the iteration this frame is
+  // for.
+  const auto frameTime = this->scene ? this->scene->Time() :
+      std::chrono::steady_clock::duration::max();
+
+  std::vector<requests::SomeRequest> requests;
+  std::optional<requests::SetWorldState> worldState;
   {
-    std::vector<requests::SomeRequest> requests;
-    std::vector<requests::SomeRequest> setWorldRequests;
+    std::unique_lock<std::mutex> lock(this->requestsMutex);
+    // If DoPreUpdate asked for this frame, the DoPostUpdate of the same
+    // iteration may not have queued the world state yet: the Sensors system
+    // starts the frame in its PostUpdate, which may run before ours or in
+    // parallel with it. Wait for it, so that the frame gets the world state
+    // of its own iteration and not of the next one. DoPostUpdate never
+    // waits for the rendering thread.
+    this->postUpdateDone.wait(lock, [&]
     {
-      std::lock_guard<std::mutex> lock(this->requestsMutex);
-      requests.insert(requests.end(),
-        std::make_move_iterator(this->queuedRequests.begin()),
-        std::make_move_iterator(this->queuedRequests.end()));
-      this->queuedRequests.clear();
-      setWorldRequests.insert(setWorldRequests.end(),
-        std::make_move_iterator(this->queuedSetWorldRequests.begin()),
-        std::make_move_iterator(this->queuedSetWorldRequests.end()));
-      this->queuedSetWorldRequests.clear();
-    }
-    // handle requests - create/destroy sensor
-    for (auto &request : requests)
-    {
-      std::visit([this](auto & req) {
-        this->Handle(std::move(req));
-      }, request);
-    }
-    // handle set world state requests
-    for (auto &request : setWorldRequests)
-    {
-      std::visit([this](auto & req) {
-        this->Handle(std::move(req));
-      }, request);
-    }
+      return this->awaitedPostUpdateTime != frameTime;
+    });
+
+    if (!this->pendingRequests.exchange(false))
+      return;
+
+    requests = std::move(this->queuedRequests);
+    this->queuedRequests.clear();
+    worldState = this->TakeWorldState(frameTime);
+    // World states of later iterations wait for their own frames
+    if (!this->queuedSetWorldRequests.empty())
+      this->pendingRequests = true;
   }
+
+  // handle requests - create/destroy sensor
+  for (auto &request : requests)
+  {
+    std::visit([this](auto & req) {
+      this->Handle(std::move(req));
+    }, request);
+  }
+  // handle set world state request
+  if (worldState)
+    this->Handle(std::move(*worldState));
+}
+
+//////////////////////////////////////////////////
+std::optional<requests::SetWorldState>
+DopplerVelocityLogSystem::Implementation::TakeWorldState(
+    const std::chrono::steady_clock::duration &_frameTime)
+{
+  std::optional<requests::SetWorldState> worldState;
+  auto &states = this->queuedSetWorldRequests;
+  auto it = states.begin();
+  for (; it != states.end() && it->simTime <= _frameTime; ++it)
+    worldState = std::move(*it);
+  states.erase(states.begin(), it);
+  return worldState;
 }
 
 //////////////////////////////////////////////////
@@ -608,21 +763,14 @@ void DopplerVelocityLogSystem::Implementation::OnRender()
   {
     if (this->pendingSetWorldRequests.exchange(false))
     {
-      std::vector<requests::SomeRequest> setWorldRequests;
+      std::optional<requests::SetWorldState> worldState;
       {
         std::lock_guard<std::mutex> lock(this->requestsMutex);
-        setWorldRequests.insert(setWorldRequests.end(),
-          std::make_move_iterator(this->queuedSetWorldRequests.begin()),
-          std::make_move_iterator(this->queuedSetWorldRequests.end()));
-        this->queuedSetWorldRequests.clear();
+        worldState = this->TakeWorldState(this->scene->Time());
       }
-      // handle set world state requests
-      for (auto &request : setWorldRequests)
-      {
-        std::visit([this](auto & req) {
-          this->Handle(std::move(req));
-        }, request);
-      }
+      // handle set world state request
+      if (worldState)
+        this->Handle(std::move(*worldState));
     }
 
     auto closestUpdateTime = std::chrono::steady_clock::duration::max();
