@@ -36,14 +36,20 @@
 #include <gz/common/Filesystem.hh>
 
 #include <gz/math/Inertial.hh>
+#include <gz/math/MassMatrix3.hh>
+#include <gz/math/Material.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/math/Matrix3.hh>
 #include <gz/math/Vector3.hh>
 
+#include <gz/msgs/boolean.pb.h>
+#include <gz/msgs/entity_factory.pb.h>
+#include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
 #include "test_config.hh"
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/Util.hh"
 
 using namespace gz;
 using namespace sim;
@@ -344,4 +350,88 @@ TEST(MeshInertiaCalculationTest,
       PROJECT_SOURCE_PATH, "test", "worlds", "mesh_inertia_calculation.sdf");
   loadSdfAndTest(sdfFilePath, cylinderColladaOptimizedMeshInertiaCalculation,
                  true);
+}
+
+//////////////////////////////////////////////////
+TEST(MeshInertiaCalculationTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(CreateMeshWithAutoInertia))
+{
+  const auto modelDir = common::joinPaths(
+      PROJECT_SOURCE_PATH, "test", "worlds", "models", "cylinder_dae");
+  const auto modelPath = common::joinPaths(modelDir, "model.sdf");
+  const auto modelSdf = test::readFileContents(modelPath);
+  ASSERT_TRUE(modelSdf.has_value());
+  // The string case has no file path, so meshes/cylinder.dae is resolved
+  // through GZ_SIM_RESOURCE_PATH.
+  common::setenv("GZ_SIM_RESOURCE_PATH", modelDir);
+  common::setenv("GZ_SIM_SYSTEM_PLUGIN_PATH",
+      common::joinPaths(PROJECT_BINARY_PATH, "lib"));
+
+  ServerConfig config;
+  config.SetSdfString(TestWorldSansPhysics::World());
+  Server server(config);
+  ASSERT_TRUE(server.Run(true, 1, false));
+
+  // Compare the mesh with a solid cylinder of the same density and dimensions.
+  math::MassMatrix3d expected;
+  ASSERT_TRUE(expected.SetFromCylinderZ(math::Material(1240.0), 2.0, 1.0));
+
+  transport::Node node;
+  auto spawn = [&](const msgs::EntityFactory &_req)
+  {
+    msgs::Boolean res;
+    bool result{false};
+    EXPECT_TRUE(
+        node.Request("/world/default/create", _req, 5000, res, result));
+    EXPECT_TRUE(result);
+    EXPECT_TRUE(res.data());
+    EXPECT_TRUE(server.Run(true, 1, false));
+  };
+
+  for (bool fromString : {true, false})
+  {
+    msgs::EntityFactory req;
+    req.set_name(fromString ? "from_string" : "from_file");
+    SCOPED_TRACE(req.name());
+    if (fromString)
+      req.set_sdf(*modelSdf);
+    else
+      req.set_sdf_filename(modelPath);
+    spawn(req);
+
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    Model model(ecm->EntityByComponents(
+        components::Model(), components::Name(req.name())));
+    ASSERT_TRUE(model.Valid(*ecm));
+    const auto *inertial = ecm->Component<components::Inertial>(
+        model.LinkByName(*ecm, "cylinder_dae"));
+    ASSERT_NE(nullptr, inertial);
+    EXPECT_NEAR(expected.Mass(), inertial->Data().MassMatrix().Mass(), 0.01);
+    EXPECT_TRUE(inertial->Data().Moi().Equal(expected.Moi(), 0.01));
+  }
+
+  // A mesh whose inertia can't be computed spawns with the default inertial.
+  msgs::EntityFactory req;
+  req.set_name("missing_mesh");
+  auto missingMeshSdf = *modelSdf;
+  const std::string meshUri = "meshes/cylinder.dae";
+  for (auto pos = missingMeshSdf.find(meshUri); pos != std::string::npos;
+       pos = missingMeshSdf.find(meshUri, pos))
+  {
+    missingMeshSdf.replace(pos, meshUri.size(), "meshes/missing.dae");
+  }
+  req.set_sdf(missingMeshSdf);
+  spawn(req);
+
+  auto ecm = server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  Model missingMeshModel(ecm->EntityByComponents(
+      components::Model(), components::Name("missing_mesh")));
+  ASSERT_TRUE(missingMeshModel.Valid(*ecm));
+  const auto *missingMeshInertial = ecm->Component<components::Inertial>(
+      missingMeshModel.LinkByName(*ecm, "cylinder_dae"));
+  ASSERT_NE(nullptr, missingMeshInertial);
+  EXPECT_DOUBLE_EQ(1.0, missingMeshInertial->Data().MassMatrix().Mass());
+  EXPECT_EQ(math::Matrix3d::Identity, missingMeshInertial->Data().Moi());
 }

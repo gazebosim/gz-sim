@@ -642,12 +642,8 @@ sdf::Errors ServerPrivate::LoadSdfRootHelper(const ServerConfig &_config,
 {
   sdf::Errors errors;
 
-  sdf::ParserConfig sdfParserConfig = sdf::ParserConfig::GlobalConfig();
+  auto sdfParserConfig = MeshInertiaParserConfig();
   sdfParserConfig.SetStoreResolvedURIs(true);
-  sdfParserConfig.SetCalculateInertialConfiguration(
-    sdf::ConfigureResolveAutoInertials::SKIP_CALCULATION_IN_LOAD);
-  MeshInertiaCalculator meshInertiaCalculator;
-  sdfParserConfig.RegisterCustomInertiaCalc(meshInertiaCalculator);
 
   switch (_config.Source())
   {

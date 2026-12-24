@@ -593,6 +593,8 @@ gz_sim_system_libraries(
         ],
         exclude = ["src/systems/breadcrumbs/*_TEST.cc"],
     ),
+    # Includes the private src/MeshInertiaCalculator.hh.
+    copts = ["-Wno-private-header"],
     so_lib_name = "gz-sim-breadcrumbs-system.so",
     static_lib_name = "gz-sim-breadcrumbs-system-static",
     visibility = ["//visibility:public"],
@@ -2382,6 +2384,8 @@ gz_sim_system_libraries(
             "src/systems/user_commands/**/*.hh",
         ],
     ),
+    # Includes the private src/MeshInertiaCalculator.hh.
+    copts = ["-Wno-private-header"],
     so_lib_name = "gz-sim-user-commands-system.so",
     static_lib_name = "gz-sim-user-commands-system-static",
     visibility = ["//visibility:public"],
