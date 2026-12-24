@@ -25,6 +25,7 @@
 #include <gz/msgs/twist.pb.h>
 
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <mutex>
 #include <set>
@@ -737,6 +738,14 @@ void DiffDrivePrivate::UpdateVelocity(const UpdateInfo &_info,
 //////////////////////////////////////////////////
 void DiffDrivePrivate::OnCmdVel(const msgs::Twist &_msg)
 {
+  // The speed limiter would never recover from a non-finite value
+  if (!std::isfinite(_msg.linear().x()) ||
+      !std::isfinite(_msg.angular().z()))
+  {
+    gzwarn << "DiffDrive ignoring a non-finite velocity command." << std::endl;
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(this->mutex);
   if (this->enabled)
   {
