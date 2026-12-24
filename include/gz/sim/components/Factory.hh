@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -293,6 +294,16 @@ namespace components
       this->compsById[ComponentTypeT::typeId].Add(_regObjId, _compDesc);
       namesById[ComponentTypeT::typeId] = ComponentTypeT::typeName;
       runtimeNamesById[ComponentTypeT::typeId] = runtimeName;
+
+      uint32_t flags = 0u;
+      if constexpr (ComponentTypeT::template HasTrait<NoSerialize>())
+        flags |= TraitBit<NoSerialize>();
+      if constexpr (ComponentTypeT::template HasTrait<NoClone>())
+        flags |= TraitBit<NoClone>();
+      if constexpr (ComponentTypeT::template HasTrait<PrivateTag>())
+        flags |= TraitBit<PrivateTag>();
+      if (flags != 0u)
+        SetTraitFlags(ComponentTypeT::typeId, flags);
     }
 
     /// \brief Initialize the storage for all components or a specific type.
@@ -344,6 +355,7 @@ namespace components
         if (it->second.Empty())
         {
           this->compsById.erase(it);
+          SetTraitFlags(_typeId, 0u);
         }
       }
     }
@@ -429,6 +441,20 @@ namespace components
       return this->compsById.find(_typeId) != this->compsById.end();
     }
 
+    /// \brief Check if a registered component type has a specific trait.
+    /// \tparam Trait Trait type to check (e.g., NoSerialize, NoClone,
+    /// PrivateTag).
+    /// \param[in] _typeId Component type ID to check.
+    /// \return True if registered and the component has the trait.
+    public: template <typename Trait>
+    static bool HasTrait(ComponentTypeId _typeId)
+    {
+      constexpr uint32_t bit = TraitBit<Trait>();
+      static_assert(bit != 0u,
+          "Use HasTrait<Trait> with a trait known to gz-sim");
+      return (TraitFlags(_typeId) & bit) != 0u;
+    }
+
     /// \brief Get a component's type name given its type ID.
     /// return Unique component name.
     public: std::string Name(ComponentTypeId _typeId) const
@@ -438,6 +464,27 @@ namespace components
 
       return "";
     }
+
+    /// \brief Map a component trait tag type to its bitmask flag.
+    private: template <typename Trait>
+    static constexpr uint32_t TraitBit()
+    {
+      if constexpr (std::is_same_v<Trait, NoSerialize>)
+        return 1u << 0;
+      else if constexpr (std::is_same_v<Trait, NoClone>)
+        return 1u << 1;
+      else if constexpr (std::is_same_v<Trait, PrivateTag>)
+        return 1u << 2;
+      else
+        return 0u;
+    }
+
+    /// \brief Store trait flags for a component type ID (0 clears entry).
+    private: GZ_SIM_VISIBLE static void SetTraitFlags(
+        ComponentTypeId _typeId, uint32_t _flags);
+
+    /// \brief Get stored trait flags for a component type ID.
+    private: GZ_SIM_VISIBLE static uint32_t TraitFlags(ComponentTypeId _typeId);
 
     // Since the copy constructors are deleted, we need to explicitly declare a
     // default constructor.
