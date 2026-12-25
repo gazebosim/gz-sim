@@ -511,8 +511,10 @@ void LogPlayback::Update(const UpdateInfo &_info, EntityComponentManager &_ecm)
   this->dataPtr->batch = this->dataPtr->log->QueryMessages(
       transport::log::AllTopics({startTime, endTime}));
 
-  auto iter = this->dataPtr->batch.begin();
-  while (iter != this->dataPtr->batch.end())
+  // The iterator is advanced in the loop header, so that a message that is
+  // skipped with `continue` is not read again.
+  for (auto iter = this->dataPtr->batch.begin();
+       iter != this->dataPtr->batch.end(); ++iter)
   {
     auto msgType = iter->Type();
 
@@ -521,6 +523,10 @@ void LogPlayback::Update(const UpdateInfo &_info, EntityComponentManager &_ecm)
       msgs::SerializedState msg;
       if(!msg.ParseFromString(iter->Data()))
       {
+        gzerr << "Failed to parse a [" << msgType << "] message on topic ["
+              << iter->Topic() << "] received at ["
+              << iter->TimeReceived().count() << "] ns. Skipping it."
+              << std::endl;
         continue;
       }
 
@@ -550,6 +556,10 @@ void LogPlayback::Update(const UpdateInfo &_info, EntityComponentManager &_ecm)
       msgs::SerializedStateMap msg;
       if(!msg.ParseFromString(iter->Data()))
       {
+        gzerr << "Failed to parse a [" << msgType << "] message on topic ["
+              << iter->Topic() << "] received at ["
+              << iter->TimeReceived().count() << "] ns. Skipping it."
+              << std::endl;
         continue;
       }
 
@@ -585,7 +595,6 @@ void LogPlayback::Update(const UpdateInfo &_info, EntityComponentManager &_ecm)
               << msgType << "]" << std::endl;
     }
     this->dataPtr->ReplaceResourceURIs(_ecm);
-    ++iter;
   }
 
     // particle emitters
