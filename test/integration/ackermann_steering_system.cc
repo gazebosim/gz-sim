@@ -16,7 +16,14 @@
  *
 */
 
+#include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <thread>
 #include <gtest/gtest.h>
 
 #include <gz/msgs/actuators.pb.h>
@@ -46,6 +53,7 @@
 
 #include "../helpers/EnvTestFixture.hh"
 #include "../helpers/Relay.hh"
+#include "../helpers/Subscription.hh"
 
 #define tol 10e-4
 
@@ -639,6 +647,131 @@ TEST_F(AckermannSteeringOnlyTest,
   const double targetAngle{0.25};
   msg.set_data(targetAngle);
   pub.Publish(msg);
+}
+
+/// \brief Drives the vehicle in ackermann_steering.sdf with single velocity
+/// commands, and reads its speed back from odometry.
+class CommandAgeRunner
+{
+  /// \brief Constructor. Starts a paused server.
+  /// \param[in] _elem XML to insert in the AckermannSteering plugin element.
+  public: explicit CommandAgeRunner(const std::string &_elem)
+  {
+    std::ifstream in(common::joinPaths(PROJECT_SOURCE_PATH,
+        "test", "worlds", "ackermann_steering.sdf"));
+    std::stringstream ss;
+    ss << in.rdbuf();
+    std::string sdf = ss.str();
+    const auto plugin = sdf.find("gz-sim-ackermann-steering-system");
+    sdf.insert(sdf.find("</plugin>", plugin), _elem);
+
+    ServerConfig serverConfig;
+    serverConfig.SetSdfString(sdf);
+    this->server = std::make_unique<Server>(serverConfig);
+    this->server->SetUpdatePeriod(0ns);
+    this->odom.Subscribe(this->node, "/model/vehicle/odometry");
+    this->pub = this->node.Advertise<msgs::Twist>("/model/vehicle/cmd_vel");
+  }
+
+  /// \brief Step the simulation and wait for the odometry it produces.
+  /// \param[in] _steps Number of 1 ms steps.
+  public: void Step(uint64_t _steps)
+  {
+    this->server->Run(true, _steps, false);
+    // Odometry is published at 50 Hz: one message every 20 steps.
+    ASSERT_TRUE(this->odom.WaitForMessages(
+        *this->server->IterationCount() / 20, 10s));
+    for (const auto &msg : this->odom.ReadMessages())
+    {
+      this->linVel = msg.twist().linear().x();
+      this->angVel = msg.twist().angular().z();
+    }
+  }
+
+  /// \brief Publish one command and step until the vehicle starts moving.
+  public: void SendCommand()
+  {
+    for (int i = 0; i < 100 && !this->pub.HasConnections(); ++i)
+      std::this_thread::sleep_for(20ms);
+    ASSERT_TRUE(this->pub.HasConnections());
+
+    msgs::Twist msg;
+    msg.mutable_linear()->set_x(0.5);
+    msg.mutable_angular()->set_z(0.2);
+    this->pub.Publish(msg);
+
+    // The command is received asynchronously, so step until it takes effect.
+    const auto deadline = std::chrono::steady_clock::now() + 10s;
+    do
+    {
+      ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+      ASSERT_NO_FATAL_FAILURE(this->Step(20));
+    } while (this->linVel < 0.01);
+  }
+
+  /// \brief Latest linear velocity from odometry.
+  public: double linVel{0.0};
+
+  /// \brief Latest angular velocity from odometry.
+  public: double angVel{0.0};
+
+  /// \brief Simulation server.
+  private: std::unique_ptr<Server> server;
+
+  /// \brief Transport node, declared before odom so it outlives odom.
+  private: transport::Node node;
+
+  /// \brief Odometry messages.
+  private: Subscription<msgs::Odometry> odom;
+
+  /// \brief Velocity command publisher.
+  private: transport::Node::Publisher pub;
+};
+
+/////////////////////////////////////////////////
+TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
+{
+  CommandAgeRunner runner("<max_command_age>1.0</max_command_age>");
+  ASSERT_NO_FATAL_FAILURE(runner.Step(100));
+  ASSERT_NO_FATAL_FAILURE(runner.SendCommand());
+
+  // Before the timeout the vehicle drives and turns as commanded.
+  ASSERT_NO_FATAL_FAILURE(runner.Step(800));
+  EXPECT_NEAR(0.5, runner.linVel, 0.05);
+  EXPECT_GT(runner.angVel, 0.1);
+
+  // Just after the timeout it is still slowing down, because the world limits
+  // the acceleration to 1 m/s^2.
+  ASSERT_NO_FATAL_FAILURE(runner.Step(440));
+  EXPECT_GT(runner.linVel, 0.1);
+  EXPECT_LT(runner.linVel, 0.4);
+
+  // Then it stops, and stays stopped.
+  ASSERT_NO_FATAL_FAILURE(runner.Step(500));
+  EXPECT_NEAR(0.0, runner.linVel, 0.02);
+  EXPECT_NEAR(0.0, runner.angVel, 0.02);
+  ASSERT_NO_FATAL_FAILURE(runner.Step(1000));
+  EXPECT_NEAR(0.0, runner.linVel, 0.02);
+
+  // A new command makes it drive again.
+  ASSERT_NO_FATAL_FAILURE(runner.SendCommand());
+  ASSERT_NO_FATAL_FAILURE(runner.Step(700));
+  EXPECT_NEAR(0.5, runner.linVel, 0.05);
+}
+
+/////////////////////////////////////////////////
+TEST_P(AckermannSteeringTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(NoCommandAge))
+{
+  for (const std::string elem : {"",
+      "<max_command_age>0</max_command_age>",
+      "<max_command_age>-1</max_command_age>"})
+  {
+    CommandAgeRunner runner(elem);
+    ASSERT_NO_FATAL_FAILURE(runner.Step(100));
+    ASSERT_NO_FATAL_FAILURE(runner.SendCommand());
+    ASSERT_NO_FATAL_FAILURE(runner.Step(3000));
+    EXPECT_NEAR(0.5, runner.linVel, 0.05) << elem;
+  }
 }
 
 // Run multiple times
