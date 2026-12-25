@@ -20,7 +20,6 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
-#include <optional>
 #include <string>
 #include <thread>
 
@@ -65,46 +64,46 @@ class DetachableJointTest : public InternalFixture<::testing::Test>
     EXPECT_FALSE(*this->server->Running(0));
   }
 
-  /// \brief Get the current pose of a model by name.
-  /// \param[in] _modelName Name of the model.
-  /// \return The model pose, or std::nullopt if not found.
-  public: std::optional<math::Pose3d> ModelPose(const std::string &_modelName)
+  /// \brief Get the current pose of an entity by component type and name.
+  /// \tparam ComponentT Entity tag component type (e.g. components::Model).
+  /// \param[in] _name Name of the entity.
+  /// \return The entity pose, or math::Pose3d::Zero if not found.
+  public: template <typename ComponentT>
+          math::Pose3d EntityPose(const std::string &_name)
   {
     auto ecm = this->server->EcmScope();
-    if (!ecm)
-      return std::nullopt;
+    EXPECT_TRUE(ecm.Valid());
+    if (!ecm.Valid())
+      return math::Pose3d::Zero;
 
     auto entity = ecm->EntityByComponents(
-        components::Model(), components::Name(_modelName));
+        ComponentT(), components::Name(_name));
+    EXPECT_NE(kNullEntity, entity);
     if (kNullEntity == entity)
-      return std::nullopt;
+      return math::Pose3d::Zero;
 
     auto *pose = ecm->Component<components::Pose>(entity);
+    EXPECT_NE(nullptr, pose);
     if (!pose)
-      return std::nullopt;
+      return math::Pose3d::Zero;
 
     return pose->Data();
   }
 
+  /// \brief Get the current pose of a model by name.
+  /// \param[in] _modelName Name of the model.
+  /// \return The model pose, or math::Pose3d::Zero if not found.
+  public: math::Pose3d ModelPose(const std::string &_modelName)
+  {
+    return this->EntityPose<components::Model>(_modelName);
+  }
+
   /// \brief Get the current pose of a link by name.
   /// \param[in] _linkName Name of the link.
-  /// \return The link pose, or std::nullopt if not found.
-  public: std::optional<math::Pose3d> LinkPose(const std::string &_linkName)
+  /// \return The link pose, or math::Pose3d::Zero if not found.
+  public: math::Pose3d LinkPose(const std::string &_linkName)
   {
-    auto ecm = this->server->EcmScope();
-    if (!ecm)
-      return std::nullopt;
-
-    auto entity = ecm->EntityByComponents(
-        components::Link(), components::Name(_linkName));
-    if (kNullEntity == entity)
-      return std::nullopt;
-
-    auto *pose = ecm->Component<components::Pose>(entity);
-    if (!pose)
-      return std::nullopt;
-
-    return pose->Data();
+    return this->EntityPose<components::Link>(_linkName);
   }
 
   public: std::unique_ptr<Server> server;
@@ -123,21 +122,17 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(StartConnected))
   this->server->Run(true, 1, false);
   const auto m1Initial = this->ModelPose("M1");
   const auto m2Initial = this->ModelPose("M2");
-  ASSERT_TRUE(m1Initial.has_value());
-  ASSERT_TRUE(m2Initial.has_value());
 
   this->server->Run(true, nIters - 1, false);
   const auto m1Attached = this->ModelPose("M1");
   const auto m2Attached = this->ModelPose("M2");
-  ASSERT_TRUE(m1Attached.has_value());
-  ASSERT_TRUE(m2Attached.has_value());
 
   // Model1 is on the ground. It shouldn't move
-  EXPECT_EQ(*m1Initial, *m1Attached);
+  EXPECT_EQ(m1Initial, m1Attached);
 
   // Model2 is rigidly connected to Model1 which isn't moving so it should
   // remain at rest.
-  EXPECT_EQ(*m2Initial, *m2Attached);
+  EXPECT_EQ(m2Initial, m2Attached);
 
   transport::Node node;
   auto pub = node.Advertise<msgs::Empty>("/model/M1/detachable_joint/detach");
@@ -148,17 +143,13 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(StartConnected))
   this->server->Run(true, 1, false);
   const auto m1DetachedStart = this->ModelPose("M1");
   const auto m2DetachedStart = this->ModelPose("M2");
-  ASSERT_TRUE(m1DetachedStart.has_value());
-  ASSERT_TRUE(m2DetachedStart.has_value());
 
   this->server->Run(true, nItersAfterDetach - 1, false);
   const auto m1DetachedEnd = this->ModelPose("M1");
   const auto m2DetachedEnd = this->ModelPose("M2");
-  ASSERT_TRUE(m1DetachedEnd.has_value());
-  ASSERT_TRUE(m2DetachedEnd.has_value());
 
   // Model1 is still on the ground. It shouldn't move
-  EXPECT_EQ(*m1DetachedStart, *m1DetachedEnd);
+  EXPECT_EQ(m1DetachedStart, m1DetachedEnd);
 
   // Model2 is now detached. It should be falling
   const double expDist =
@@ -166,7 +157,7 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(StartConnected))
                            2);
   // Due integration error, we check that the travelled distance is greater than
   // the expected distance.
-  EXPECT_GT(m2DetachedStart->Pos().Z() - m2DetachedEnd->Pos().Z(), expDist);
+  EXPECT_GT(m2DetachedStart.Pos().Z() - m2DetachedEnd.Pos().Z(), expDist);
 }
 
 /////////////////////////////////////////////////
@@ -179,12 +170,10 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetReattaches))
 
   this->server->Run(true, 1, false);
   const auto m2Start = this->ModelPose("M2");
-  ASSERT_TRUE(m2Start.has_value());
 
   this->server->Run(true, 19, false);
   const auto initialM2Pose = this->ModelPose("M2");
-  ASSERT_TRUE(initialM2Pose.has_value());
-  EXPECT_EQ(*m2Start, *initialM2Pose);
+  EXPECT_EQ(m2Start, initialM2Pose);
 
   transport::Node node;
   auto pub = node.Advertise<msgs::Empty>("/model/M1/detachable_joint/detach");
@@ -193,24 +182,20 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetReattaches))
 
   this->server->Run(true, 1, false);
   const auto m2DetachedStart = this->ModelPose("M2");
-  ASSERT_TRUE(m2DetachedStart.has_value());
 
   this->server->Run(true, 99, false);
   const auto m2DetachedEnd = this->ModelPose("M2");
-  ASSERT_TRUE(m2DetachedEnd.has_value());
-  EXPECT_GT(m2DetachedStart->Pos().Z(), m2DetachedEnd->Pos().Z());
+  EXPECT_GT(m2DetachedStart.Pos().Z(), m2DetachedEnd.Pos().Z());
 
   // Reset should restore the startup attached state, even after a detach.
   this->server->ResetAll();
   this->server->Run(true, 1, false);
   const auto m2ResetStart = this->ModelPose("M2");
-  ASSERT_TRUE(m2ResetStart.has_value());
 
   this->server->Run(true, 99, false);
   const auto m2ResetEnd = this->ModelPose("M2");
-  ASSERT_TRUE(m2ResetEnd.has_value());
-  EXPECT_GE(m2ResetEnd->Pos().Z(), m2ResetStart->Pos().Z());
-  EXPECT_NEAR(initialM2Pose->Pos().Z(), m2ResetEnd->Pos().Z(), 1e-3);
+  EXPECT_GE(m2ResetEnd.Pos().Z(), m2ResetStart.Pos().Z());
+  EXPECT_NEAR(initialM2Pose.Pos().Z(), m2ResetEnd.Pos().Z(), 1e-3);
 }
 
 /////////////////////////////////////////////////
@@ -225,21 +210,17 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LinksInSameModel))
   this->server->Run(true, 1, false);
   const auto b1Initial = this->LinkPose("body1");
   const auto b2Initial = this->LinkPose("body2");
-  ASSERT_TRUE(b1Initial.has_value());
-  ASSERT_TRUE(b2Initial.has_value());
 
   this->server->Run(true, nIters - 1, false);
   const auto b1Attached = this->LinkPose("body1");
   const auto b2Attached = this->LinkPose("body2");
-  ASSERT_TRUE(b1Attached.has_value());
-  ASSERT_TRUE(b2Attached.has_value());
 
   // body1 is on the ground. It shouldn't move
-  EXPECT_EQ(*b1Initial, *b1Attached);
+  EXPECT_EQ(b1Initial, b1Attached);
 
   // body2 is connected to body1 with a fixed joint so it should remain at rest
   // as well.
-  EXPECT_EQ(*b2Initial, *b2Attached);
+  EXPECT_EQ(b2Initial, b2Attached);
 
   transport::Node node;
   auto pub = node.Advertise<msgs::Empty>("/model/M3/detachable_joint/detach");
@@ -250,17 +231,13 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LinksInSameModel))
   this->server->Run(true, 1, false);
   const auto b1DetachedStart = this->LinkPose("body1");
   const auto b2DetachedStart = this->LinkPose("body2");
-  ASSERT_TRUE(b1DetachedStart.has_value());
-  ASSERT_TRUE(b2DetachedStart.has_value());
 
   this->server->Run(true, nItersAfterDetach - 1, false);
   const auto b1DetachedEnd = this->LinkPose("body1");
   const auto b2DetachedEnd = this->LinkPose("body2");
-  ASSERT_TRUE(b1DetachedEnd.has_value());
-  ASSERT_TRUE(b2DetachedEnd.has_value());
 
   // body1 is still on the ground. It shouldn't move
-  EXPECT_EQ(*b1DetachedStart, *b1DetachedEnd);
+  EXPECT_EQ(b1DetachedStart, b1DetachedEnd);
 
   // body2 is now detached. It should be falling
   const double expDist =
@@ -268,7 +245,7 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LinksInSameModel))
                             2);
   // Due integration error, we check that the travelled distance is greater than
   // the expected distance.
-  EXPECT_GT(b2DetachedStart->Pos().Z() - b2DetachedEnd->Pos().Z(), expDist);
+  EXPECT_GT(b2DetachedStart.Pos().Z() - b2DetachedEnd.Pos().Z(), expDist);
 }
 
 /////////////////////////////////////////////////
@@ -280,25 +257,28 @@ TEST_F(DetachableJointTest,
   this->StartServer(common::joinPaths("/test", "worlds",
        "detachable_joint_child.sdf"));
 
-  auto childPose = [&](const std::string &_parentName)
-      -> std::optional<math::Pose3d>
+  auto childPose = [&](const std::string &_parentName) -> math::Pose3d
   {
     auto ecm = this->server->EcmScope();
-    if (!ecm)
-      return std::nullopt;
+    EXPECT_TRUE(ecm.Valid());
+    if (!ecm.Valid())
+      return math::Pose3d::Zero;
 
     auto parentEntity = ecm->EntityByComponents(
         components::Model(), components::Name(_parentName));
+    EXPECT_NE(kNullEntity, parentEntity);
     if (kNullEntity == parentEntity)
-      return std::nullopt;
+      return math::Pose3d::Zero;
 
     auto childEntity = Model(parentEntity).ModelByName(*ecm, "child_model");
+    EXPECT_NE(kNullEntity, childEntity);
     if (kNullEntity == childEntity)
-      return std::nullopt;
+      return math::Pose3d::Zero;
 
     auto *pose = ecm->Component<components::Pose>(childEntity);
+    EXPECT_NE(nullptr, pose);
     if (!pose)
-      return std::nullopt;
+      return math::Pose3d::Zero;
 
     return pose->Data();
   };
@@ -307,19 +287,15 @@ TEST_F(DetachableJointTest,
   this->server->Run(true, 1, false);
   const auto childM4Initial = childPose("M4");
   const auto childM5Initial = childPose("M5");
-  ASSERT_TRUE(childM4Initial.has_value());
-  ASSERT_TRUE(childM5Initial.has_value());
 
   this->server->Run(true, nIters - 1, false);
   const auto childM4Attached = childPose("M4");
   const auto childM5Attached = childPose("M5");
-  ASSERT_TRUE(childM4Attached.has_value());
-  ASSERT_TRUE(childM5Attached.has_value());
 
   // Children of model4 and model5 should not move as they are held
   // in place
-  EXPECT_EQ(*childM4Initial, *childM4Attached);
-  EXPECT_EQ(*childM5Initial, *childM5Attached);
+  EXPECT_EQ(childM4Initial, childM4Attached);
+  EXPECT_EQ(childM5Initial, childM5Attached);
 
   // Release M5's child only
   transport::Node node;
@@ -330,14 +306,12 @@ TEST_F(DetachableJointTest,
   this->server->Run(true, nIters, false);
   const auto childM4Final = childPose("M4");
   const auto childM5Final = childPose("M5");
-  ASSERT_TRUE(childM4Final.has_value());
-  ASSERT_TRUE(childM5Final.has_value());
 
   // M5 and M4 start at the same height
   // Only M5 should fall.
-  EXPECT_LT(childM5Final->Z(), childM4Final->Z());
-  EXPECT_LT(childM5Final->Z(), childM5Initial->Z());
-  EXPECT_EQ(*childM4Initial, *childM4Final);
+  EXPECT_LT(childM5Final.Z(), childM4Final.Z());
+  EXPECT_LT(childM5Final.Z(), childM5Initial.Z());
+  EXPECT_EQ(childM4Initial, childM4Final);
 }
 
 /////////////////////////////////////////////////
@@ -374,14 +348,12 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ReAttach))
 
   const auto b1AfterDetach = this->ModelPose("B1");
   const auto vehicleAfterDetach = this->ModelPose("vehicle_blue");
-  ASSERT_TRUE(b1AfterDetach.has_value());
-  ASSERT_TRUE(vehicleAfterDetach.has_value());
 
   // Default distance between B1 and the vehicle is 1.5.
   auto defaultDist = 1.5;
   // Although detached, distance (x-axis) between B1 and vehicle should be 1.5.
-  EXPECT_NEAR(vehicleAfterDetach->Pos().X(),
-      std::abs(b1AfterDetach->Pos().X()) - defaultDist, 0.0001);
+  EXPECT_NEAR(vehicleAfterDetach.Pos().X(),
+      std::abs(b1AfterDetach.Pos().X()) - defaultDist, 0.0001);
 
   // Move the vehicle along the x-axis with linear speed of x = 1.0. Since B1
   // has been detached, it's just the vehicle moving forward.
@@ -394,29 +366,25 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ReAttach))
   this->server->Run(true, 1, false);
   const auto b1MoveStart = this->ModelPose("B1");
   const auto vehicleMoveStart = this->ModelPose("vehicle_blue");
-  ASSERT_TRUE(b1MoveStart.has_value());
-  ASSERT_TRUE(vehicleMoveStart.has_value());
 
   this->server->Run(true, nItersAfterMoving - 1, false);
   const auto b1MoveEnd = this->ModelPose("B1");
   const auto vehicleMoveEnd = this->ModelPose("vehicle_blue");
-  ASSERT_TRUE(b1MoveEnd.has_value());
-  ASSERT_TRUE(vehicleMoveEnd.has_value());
 
   // Model B1 X pos is stationary. Therefore the diff will be close to 0.
-  EXPECT_TRUE(std::abs(b1MoveStart->Pos().X() -
-      b1MoveEnd->Pos().X()) < 0.001);
+  EXPECT_TRUE(std::abs(b1MoveStart.Pos().X() -
+      b1MoveEnd.Pos().X()) < 0.001);
 
   // Model vehicle_blue X pos will be different since it moved.
   auto distTraveled = 0.1;
-  EXPECT_TRUE(std::abs(vehicleMoveStart->Pos().X() -
-      vehicleMoveEnd->Pos().X()) > distTraveled);
+  EXPECT_TRUE(std::abs(vehicleMoveStart.Pos().X() -
+      vehicleMoveEnd.Pos().X()) > distTraveled);
 
   // Distance between the B1 and vehicle model confirms that it is detached
   // and the vehicle traveled away from B1.
   auto totalDist = defaultDist + distTraveled;
-  EXPECT_TRUE(std::abs(vehicleMoveEnd->Pos().X() -
-      b1MoveEnd->Pos().X()) > totalDist);
+  EXPECT_TRUE(std::abs(vehicleMoveEnd.Pos().X() -
+      b1MoveEnd.Pos().X()) > totalDist);
 
   // Now re-attach the B1 model back to the vehicle. B1 will move with the
   // vehicle.
@@ -427,27 +395,23 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ReAttach))
   this->server->Run(true, 1, false);
   const auto b1AttachStart = this->ModelPose("B1");
   const auto vehicleAttachStart = this->ModelPose("vehicle_blue");
-  ASSERT_TRUE(b1AttachStart.has_value());
-  ASSERT_TRUE(vehicleAttachStart.has_value());
 
   this->server->Run(true, nItersAfterMovingTogether - 1, false);
   const auto b1AttachEnd = this->ModelPose("B1");
   const auto vehicleAttachEnd = this->ModelPose("vehicle_blue");
-  ASSERT_TRUE(b1AttachEnd.has_value());
-  ASSERT_TRUE(vehicleAttachEnd.has_value());
 
   // Model B1 should move along with the vehicle. Therefore the position should
   // change.
-  EXPECT_TRUE(std::abs(b1AttachStart->Pos().X() -
-      b1AttachEnd->Pos().X()) > distTraveled);
+  EXPECT_TRUE(std::abs(b1AttachStart.Pos().X() -
+      b1AttachEnd.Pos().X()) > distTraveled);
 
   // distance traveled along the x-axis by the B1 model
-  auto distTraveledB1 = std::abs(b1AttachEnd->Pos().X() -
-      b1AttachStart->Pos().X());
+  auto distTraveledB1 = std::abs(b1AttachEnd.Pos().X() -
+      b1AttachStart.Pos().X());
 
   // distance traveled along the x-axis by the vehicle model
-  auto distTraveledVehicle = std::abs(vehicleAttachEnd->Pos().X() -
-      vehicleAttachStart->Pos().X());
+  auto distTraveledVehicle = std::abs(vehicleAttachEnd.Pos().X() -
+      vehicleAttachStart.Pos().X());
   gzdbg << "dist by B1: " << distTraveledB1 << " ,dist by vehicle: "
         << distTraveledVehicle << ", diff: "
         << std::abs(distTraveledB1 - distTraveledVehicle) << std::endl;
@@ -470,22 +434,18 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(InitialAttachFalse))
   this->server->Run(true, 1, false);
   const auto m6Start = this->ModelPose("M6");
   const auto m7Start = this->ModelPose("M7");
-  ASSERT_TRUE(m6Start.has_value());
-  ASSERT_TRUE(m7Start.has_value());
 
   this->server->Run(true, nIters - 1, false);
   const auto m6End = this->ModelPose("M6");
   const auto m7End = this->ModelPose("M7");
-  ASSERT_TRUE(m6End.has_value());
-  ASSERT_TRUE(m7End.has_value());
 
   // Model6 is on the ground. It shouldn't move
-  EXPECT_EQ(*m6Start, *m6End);
+  EXPECT_EQ(m6Start, m6End);
 
   // Model7 should be falling since initial_attach=false
   const double expDist =
       0.5 * 9.8 * std::pow(static_cast<double>(nIters - 1) / 1000, 2);
-  EXPECT_GT(m7Start->Pos().Z() - m7End->Pos().Z(), expDist);
+  EXPECT_GT(m7Start.Pos().Z() - m7End.Pos().Z(), expDist);
 
   transport::Node node;
   auto attachPub = node.Advertise<msgs::Empty>(
@@ -497,20 +457,16 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(InitialAttachFalse))
   this->server->Run(true, 1, false);
   const auto m6AttachStart = this->ModelPose("M6");
   const auto m7AttachStart = this->ModelPose("M7");
-  ASSERT_TRUE(m6AttachStart.has_value());
-  ASSERT_TRUE(m7AttachStart.has_value());
 
   this->server->Run(true, nItersAfterAttach - 1, false);
   const auto m6AttachEnd = this->ModelPose("M6");
   const auto m7AttachEnd = this->ModelPose("M7");
-  ASSERT_TRUE(m6AttachEnd.has_value());
-  ASSERT_TRUE(m7AttachEnd.has_value());
 
   // Model6 is still on the ground. It shouldn't move
-  EXPECT_EQ(*m6AttachStart, *m6AttachEnd);
+  EXPECT_EQ(m6AttachStart, m6AttachEnd);
 
   // Model7 should now be attached and not falling anymore
-  EXPECT_NEAR(m7AttachStart->Pos().Z(), m7AttachEnd->Pos().Z(), 0.1);
+  EXPECT_NEAR(m7AttachStart.Pos().Z(), m7AttachEnd.Pos().Z(), 0.1);
 }
 
 /////////////////////////////////////////////////
@@ -592,40 +548,42 @@ TEST_F(DetachableJointTest,
   ASSERT_TRUE(ecm.Valid());
 
   auto linkWorldPose = [&](const std::string &_modelName,
-                           const std::string &_linkName)
-      -> std::optional<math::Pose3d>
+                           const std::string &_linkName) -> math::Pose3d
   {
     auto modelEntity = ecm->EntityByComponents(
         components::Model(), components::Name(_modelName));
+    EXPECT_NE(kNullEntity, modelEntity);
     if (kNullEntity == modelEntity)
-      return std::nullopt;
+      return math::Pose3d::Zero;
 
     auto linkEntity = Model(modelEntity).LinkByName(*ecm, _linkName);
+    EXPECT_NE(kNullEntity, linkEntity);
     if (kNullEntity == linkEntity)
-      return std::nullopt;
+      return math::Pose3d::Zero;
 
-    return Link(linkEntity).WorldPose(*ecm);
+    auto worldPose = Link(linkEntity).WorldPose(*ecm);
+    EXPECT_TRUE(worldPose.has_value());
+    if (!worldPose.has_value())
+      return math::Pose3d::Zero;
+
+    return *worldPose;
   };
 
   const auto m1LinkPose = linkWorldPose("M1", "body");
   const auto m2LinkPose = linkWorldPose("M2", "body");
   const auto m3LinkPose = linkWorldPose("M3", "body1");
   const auto m4LinkPose = linkWorldPose("M4", "body2");
-  ASSERT_TRUE(m1LinkPose.has_value());
-  ASSERT_TRUE(m2LinkPose.has_value());
-  ASSERT_TRUE(m3LinkPose.has_value());
-  ASSERT_TRUE(m4LinkPose.has_value());
 
   // M1/M2 has enforce fixed constraint set to true:
   // the distance should remain at ~2.0m because the child is moved
   // to maintain the rigid child-to-parent pose offset.
-  double M1M2Dist = (m2LinkPose->Pos() - m1LinkPose->Pos()).Length();
+  double M1M2Dist = (m2LinkPose.Pos() - m1LinkPose.Pos()).Length();
   EXPECT_NEAR(2.0, M1M2Dist, 1e-5);
 
   // M3/M4 has enforce fixed constraint set to false:
   // The parent-child pose offset is not strictly enforced. Their relative
   // distance is determined by the constraint solver.
-  double M3M4Dist = (m4LinkPose->Pos() - m3LinkPose->Pos()).Length();
+  double M3M4Dist = (m4LinkPose.Pos() - m3LinkPose.Pos()).Length();
 
   // There should be non-zero difference between M1/M2 and M3/M4 pose offsets
   EXPECT_GT(std::fabs(M1M2Dist - M3M4Dist), 1e-6);
