@@ -437,7 +437,8 @@ void LighterThanAirDynamics::PreUpdate(
   double angleOfAttack = std::atan2(linearVel[2], linearVel[0]);
   double axialDragCoeff = this->dataPtr->axialDragCoeff;
 
-  auto forceAxialDrag = math::Vector3d(-q0 * axialDragCoeff *
+  const double sign = linearVel[0] >= 0.0 ? -1.0 : 1.0;
+  auto forceAxialDrag = math::Vector3d(sign * q0 * axialDragCoeff *
               std::cos(angleOfAttack) * std::cos(angleOfAttack), 0, 0);
 
   math::Vector3d totalForce = forceAddedMass + forceVisc + forceAxialDrag;

@@ -363,3 +363,66 @@ TEST_F(LighterThanAirDynamicsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(
   EXPECT_GT(abs(ang_vel.Y()), abs(ang_vel2.Y()));
 
 }
+
+/////////////////////////////////////////////////
+TEST_F(LighterThanAirDynamicsTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(BackwardAxialDragOpposesMotion))
+{
+  const std::string sdfStr = R"(
+<?xml version="1.0"?>
+<sdf version="1.9">
+  <world name="w">
+    <gravity>0 0 0</gravity>
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-apply-link-wrench-system"
+            name="gz::sim::systems::ApplyLinkWrench">
+      <persistent>
+        <entity_name>airship::hull</entity_name>
+        <entity_type>link</entity_type>
+        <force>-10 0 0</force>
+      </persistent>
+    </plugin>
+    <model name="airship">
+      <link name="hull">
+        <inertial>
+          <mass>5.8</mass>
+          <fluid_added_mass>
+            <xx>0.0257</xx><yy>0.5386</yy><yr>0.1893</yr>
+            <zz>0.5386</zz><zq>-0.1893</zq>
+            <pp>0.00016</pp><qq>2.0296</qq><rr>2.0296</rr>
+          </fluid_added_mass>
+        </inertial>
+      </link>
+      <plugin filename="gz-sim-lighter_than_air_dynamics-system"
+              name="gz::sim::systems::LighterThanAirDynamics">
+        <link_name>hull</link_name>
+        <air_density>1.2754</air_density>
+        <force_inviscid_coeff>-0.06425</force_inviscid_coeff>
+        <force_viscous_coeff>0.07237</force_viscous_coeff>
+        <moment_inviscid_coeff>0.08506</moment_inviscid_coeff>
+        <moment_viscous_coeff>-0.09413</moment_viscous_coeff>
+        <axial_drag_coeff>0.1</axial_drag_coeff>
+        <eps_v>2.4389</eps_v>
+      </plugin>
+    </model>
+  </world>
+</sdf>)";
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(sdfStr);
+  Server server(serverConfig);
+
+  // Run 1000 iterations (1s at 1ms step); axial drag must oppose -x motion
+  // rather than accelerating it to infinity.
+  server.Run(true, 1000, false);
+
+  auto ecm = server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto model = ecm->EntityByComponents(components::Name("airship"));
+  ASSERT_NE(kNullEntity, model);
+  auto pose = ecm->Component<components::Pose>(model);
+  ASSERT_NE(nullptr, pose);
+  EXPECT_LT(pose->Data().Pos().X(), 0.0);
+  EXPECT_GT(pose->Data().Pos().X(), -1.0);
+}
