@@ -17,21 +17,29 @@
 
 #include "Magnetometer.hh"
 
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
-#include <gz/plugin/Register.hh>
-
+#include <sdf/Element.hh>
 #include <sdf/Sensor.hh>
 
+#include <gz/common/Console.hh>
 #include <gz/common/Profiler.hh>
-
-#include <gz/transport/Node.hh>
-
-#include <gz/sensors/SensorFactory.hh>
+#include <gz/math/Angle.hh>
+#include <gz/math/CoordinateVector3.hh>
+#include <gz/math/Helpers.hh>
+#include <gz/math/Pose3.hh>
+#include <gz/math/Vector3.hh>
+#include <gz/plugin/Register.hh>
 #include <gz/sensors/MagnetometerSensor.hh>
+#include <gz/sensors/SensorFactory.hh>
 
 #include "gz/sim/components/MagneticField.hh"
 #include "gz/sim/components/Magnetometer.hh"
@@ -39,6 +47,7 @@
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/ParentEntity.hh"
 #include "gz/sim/components/Sensor.hh"
+#include "gz/sim/components/SphericalCoordinates.hh"
 #include "gz/sim/components/World.hh"
 #include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/Util.hh"
@@ -159,7 +168,8 @@ class gz::sim::systems::MagnetometerPrivate
 
   /// \brief Update magnetometer sensor data based on physics data
   /// \param[in] _ecm Immutable reference to ECM.
-  public: void Update(const EntityComponentManager &_ecm);
+  /// \return Sensors whose field transformation failed this step.
+  public: std::unordered_set<Entity> Update(const EntityComponentManager &_ecm);
 
   /// \brief Remove magnetometer sensors if their entities have been removed
   /// from simulation.
@@ -330,10 +340,14 @@ void Magnetometer::PostUpdate(const UpdateInfo &_info,
     if (!needsUpdate)
       return;
 
-    this->dataPtr->Update(_ecm);
+    const auto failed = this->dataPtr->Update(_ecm);
 
     for (auto &it : this->dataPtr->entitySensorMap)
     {
+      // Don't publish a stale field if the frame conversion failed.
+      if (failed.count(it.first))
+        continue;
+
       // Update measurement time
       it.second->Update(_info.simTime, false);
     }
@@ -438,10 +452,11 @@ void MagnetometerPrivate::CreateSensors(const EntityComponentManager &_ecm)
 }
 
 //////////////////////////////////////////////////
-void MagnetometerPrivate::Update(
+std::unordered_set<Entity> MagnetometerPrivate::Update(
     const EntityComponentManager &_ecm)
 {
   GZ_PROFILE("MagnetometerPrivate::Update");
+  std::unordered_set<Entity> failed;
   _ecm.Each<components::Magnetometer,
             components::WorldPose>(
     [&](const Entity &_entity,
@@ -491,19 +506,30 @@ void MagnetometerPrivate::Update(
           float X_ned = H * cosf(declination_rad);
           float Y_ned = H * sinf(declination_rad);
 
-          float X = X_ned;
-          float Y = Y_ned;
-          float Z = Z_ned;
+          math::Vector3d field(X_ned, Y_ned, Z_ned);
           if (!this->useEarthFrameNED)
           {
-            // Use ENU convention for earth frame.
-            X = Y_ned;
-            Y = X_ned;
-            Z = -1.0 * Z_ned;
+            // Convert geographic NED to ENU, then rotate the free vector
+            // into the heading-adjusted world frame without translation.
+            const auto *spherical =
+                _ecm.Component<components::SphericalCoordinates>(
+                    worldEntity(_entity, _ecm));
+            const auto enu = math::CoordinateVector3::Metric(
+                Y_ned, X_ned, -Z_ned);
+            const auto local = spherical ?
+                spherical->Data().LocalFromGlobalVelocity(enu) : std::nullopt;
+            const auto vector = local ? local->AsMetricVector() : std::nullopt;
+            if (!vector)
+            {
+              gzerr << "Failed to transform magnetic field for sensor ["
+                    << _entity << "]." << std::endl;
+              failed.insert(_entity);
+              return true;
+            }
+            field = *vector;
           }
 
-          math::Vector3d magnetic_field_I(X, Y, Z);
-          it->second->SetWorldMagneticField(magnetic_field_I);
+          it->second->SetWorldMagneticField(field);
         }
         else
         {
@@ -513,6 +539,7 @@ void MagnetometerPrivate::Update(
 
         return true;
       });
+  return failed;
 }
 
 //////////////////////////////////////////////////
