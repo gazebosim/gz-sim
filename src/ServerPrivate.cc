@@ -162,6 +162,7 @@ bool ServerPrivate::Run(const uint64_t _iterations)
       // See comments in ServerPrivate::Stop() for why we lock runMutex here.
       std::lock_guard<std::mutex> lock(this->self->runMutex);
       this->self->running = false;
+      this->self->runActive = false;
     }
   } runGuard{this};
 
@@ -205,7 +206,7 @@ bool ServerPrivate::Run(const uint64_t _iterations)
   // simulation runner, and we can avoid using the thread pool.
   if (this->simRunners.size() == 1)
   {
-    result = this->simRunners[0]->Run(_iterations);
+    result = this->simRunners[0]->RunInternal(_iterations);
   }
   else
   {
@@ -219,7 +220,7 @@ bool ServerPrivate::Run(const uint64_t _iterations)
     {
       this->workerPool->AddWork([&runner, &_iterations] ()
         {
-          runner->Run(_iterations);
+          runner->RunInternal(_iterations);
         });
     }
 

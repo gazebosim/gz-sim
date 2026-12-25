@@ -185,6 +185,11 @@ namespace gz
       /// server is in the run state.
       public: std::atomic<bool> running{false};
 
+      /// \brief True while ServerPrivate::Run is still executing (protected by
+      /// runMutex). Unlike `running`, this stays true after Stop() until the
+      /// simulation runners have actually returned.
+      public: bool runActive{false};
+
       /// \brief Thread that executes systems.
       public: std::thread runThread;
 
