@@ -20,6 +20,7 @@
 
 #include <gz/msgs/clock.pb.h>
 #include <gz/msgs/gui.pb.h>
+#include <gz/msgs/physics.pb.h>
 #include <gz/msgs/sdf_generator_config.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
 
@@ -54,6 +55,8 @@
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/ParentEntity.hh"
 #include "gz/sim/components/ParentLinkName.hh"
+#include "gz/sim/components/Physics.hh"
+#include "gz/sim/components/PhysicsCmd.hh"
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/Sensor.hh"
 #include "gz/sim/components/Visual.hh"
@@ -1741,6 +1744,60 @@ TEST_P(SimulationRunnerTest, ParallelPostUpdatesPolicy)
 
     EXPECT_FALSE(runner.ParallelPostUpdates());
   }
+}
+
+/////////////////////////////////////////////////
+TEST_P(SimulationRunnerTest, ResetRestoresPhysicsParams)
+{
+  // This world has a step size of 1 ms and a real time factor of 0
+  sdf::Root root;
+  root.Load(common::joinPaths(PROJECT_SOURCE_PATH,
+      "test", "worlds", "shapes.sdf"));
+
+  ASSERT_EQ(1u, root.WorldCount());
+
+  auto systemLoader = std::make_shared<SystemLoader>();
+  SimulationRunner runner(*root.WorldByIndex(0), systemLoader);
+  runner.SetPaused(false);
+
+  auto changePhysicsAndReset = [&runner]()
+  {
+    // The set_physics service creates this component
+    msgs::Physics physicsMsg;
+    physicsMsg.set_max_step_size(0.004);
+    physicsMsg.set_real_time_factor(2.0);
+    auto &ecm = runner.EntityCompMgr();
+    ecm.CreateComponent(ecm.EntityByComponents(World()),
+        PhysicsCmd(physicsMsg));
+    EXPECT_TRUE(runner.Run(1));
+    EXPECT_EQ(4ms, runner.StepSize());
+    EXPECT_EQ(2ms, runner.UpdatePeriod());
+
+    // The first iteration receives the request and the second one resets
+    runner.Reset(true, false, false);
+    EXPECT_TRUE(runner.Run(2));
+    EXPECT_EQ(0u, runner.CurrentInfo().iterations);
+
+    auto physicsComp =
+        ecm.Component<Physics>(ecm.EntityByComponents(World()));
+    ASSERT_NE(nullptr, physicsComp);
+    EXPECT_DOUBLE_EQ(0.001, physicsComp->Data().MaxStepSize());
+    EXPECT_DOUBLE_EQ(0.0, physicsComp->Data().RealTimeFactor());
+  };
+
+  changePhysicsAndReset();
+  EXPECT_EQ(1ms, runner.StepSize());
+  EXPECT_EQ(0ms, runner.UpdatePeriod());
+
+  EXPECT_TRUE(runner.Run(1));
+  EXPECT_EQ(1ms, runner.CurrentInfo().dt);
+  EXPECT_EQ(1ms, runner.CurrentInfo().simTime);
+
+  // An update period that was set explicitly must also come back
+  runner.SetUpdatePeriod(3ms);
+  changePhysicsAndReset();
+  EXPECT_EQ(1ms, runner.StepSize());
+  EXPECT_EQ(3ms, runner.UpdatePeriod());
 }
 
 // Run multiple times. We want to make sure that static globals don't cause

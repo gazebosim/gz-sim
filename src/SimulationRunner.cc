@@ -218,6 +218,10 @@ SimulationRunner::SimulationRunner(const sdf::World &_world,
         static_cast<int>(this->stepSize.count() / this->desiredRtf));
   }
 
+  this->initialStepSize = this->stepSize;
+  this->initialDesiredRtf = this->desiredRtf;
+  this->initialUpdatePeriod = this->updatePeriod;
+
   // Epoch
   this->simTimeEpoch = std::chrono::round<std::chrono::nanoseconds>(
     std::chrono::duration<double>{_config.InitialSimTime()}
@@ -1022,6 +1026,12 @@ bool SimulationRunner::Run(const uint64_t _iterations)
     if (this->resetInitiated)
     {
       this->entityCompMgr.ResetTo(this->initialEntityCompMgr);
+
+      // Undo changes made through set_physics. Don't read the values from the
+      // ECM, during log playback it has the physics of the recorded world.
+      this->stepSize = this->initialStepSize;
+      this->desiredRtf = this->initialDesiredRtf;
+      this->updatePeriod = this->initialUpdatePeriod;
     }
 
     if (!this->currentInfo.paused)
@@ -1420,6 +1430,7 @@ void SimulationRunner::SetUpdatePeriod(
     const std::chrono::steady_clock::duration &_updatePeriod)
 {
   this->updatePeriod = _updatePeriod;
+  this->initialUpdatePeriod = _updatePeriod;
 }
 
 /////////////////////////////////////////////////
