@@ -19,7 +19,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <optional>
 
 #include <sdf/Actor.hh>
 #include <sdf/Atmosphere.hh>
@@ -678,7 +677,8 @@ void LevelManager::LoadActiveEntities(const std::set<std::string> &_namesToLoad)
     // check if the model is in this level
     auto model = this->runner->sdfWorld.ModelByIndex(modelIndex);
     if (_namesToLoad.find(model->Name()) != _namesToLoad.end() &&
-        this->runner->EntityByName(model->Name()) == std::nullopt)
+        kNullEntity == FindEntity<components::Model>(
+          this->runner->entityCompMgr, model->Name()))
     {
       Entity modelEntity = this->entityCreator->CreateEntities(model);
 
@@ -694,7 +694,8 @@ void LevelManager::LoadActiveEntities(const std::set<std::string> &_namesToLoad)
     // check if the actor is in this level
     auto actor = this->runner->sdfWorld.ActorByIndex(actorIndex);
     if (_namesToLoad.find(actor->Name()) != _namesToLoad.end() &&
-        this->runner->EntityByName(actor->Name()) == std::nullopt)
+        kNullEntity == FindEntity<components::Actor>(
+          this->runner->entityCompMgr, actor->Name()))
     {
       Entity actorEntity = this->entityCreator->CreateEntities(actor);
 
@@ -708,7 +709,8 @@ void LevelManager::LoadActiveEntities(const std::set<std::string> &_namesToLoad)
   {
     auto light = this->runner->sdfWorld.LightByIndex(lightIndex);
     if (_namesToLoad.find(light->Name()) != _namesToLoad.end() &&
-        this->runner->EntityByName(light->Name()) == std::nullopt)
+        kNullEntity == FindEntity<components::Light>(
+          this->runner->entityCompMgr, light->Name()))
     {
       Entity lightEntity = this->entityCreator->CreateEntities(light);
 
@@ -797,14 +799,14 @@ bool LevelManager::IsLevelActive(const Entity _entity) const
 int LevelManager::CreatePerformerEntity(const std::string &_name,
     const sdf::Geometry &_geom)
 {
-  // Find the model entity
-  Entity modelEntity = this->runner->entityCompMgr.EntityByComponents(
-      components::Name(_name));
+  // Find the model or actor entity
+  Entity modelEntity = FindEntity<components::Model, components::Actor>(
+      this->runner->entityCompMgr, _name, true);
   if (modelEntity == kNullEntity)
   {
     gzwarn << "Attempting to set performer with name ["
       << _name << "] "
-      << ", but the entity could not be found. Another attempt will be made "
+      << ", but no model or actor was found. Another attempt will be made "
       << "in the next iteration.\n";
     return -1;
   }

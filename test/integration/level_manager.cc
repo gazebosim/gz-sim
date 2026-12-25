@@ -19,6 +19,8 @@
 #include <gtest/gtest.h>
 
 #include <optional>
+#include <set>
+#include <string>
 #include <vector>
 
 #include <gz/common/Console.hh>
@@ -43,8 +45,10 @@
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/ParentEntity.hh"
 #include "gz/sim/components/ParentLinkName.hh"
+#include "gz/sim/components/Performer.hh"
 #include "gz/sim/components/PerformerLevels.hh"
 #include "gz/sim/components/Pose.hh"
+#include "gz/sim/components/World.hh"
 
 #include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
@@ -476,4 +480,80 @@ TEST_F(LevelManagerFixture,
 
   testSequence(perf1, perf2);
   testSequence(perf2, perf1);
+}
+
+//////////////////////////////////////////////////
+/// Check that performers and levels work if different entities have the same
+/// name
+// See: https://github.com/gazebosim/gz-sim/issues/4493
+TEST(LevelManagerNames, GZ_UTILS_TEST_DISABLED_ON_WIN32(SharedNames))
+{
+  struct Names { std::string performer, ref, link, nested{"nested"}; };
+  for (const auto &[performer, ref, link, nested] : {
+       Names{"robot", "robot", "link"},
+       Names{"person", "person", "link"},
+       Names{"tile", "robot", "link"},
+       Names{"lamp", "robot", "link"},
+       Names{"perf", "robot", "tile"},
+       Names{"perf", "robot", "link", "robot"},
+       Names{"perf", "robot", "link", "tile"}})
+  for (bool useLevels : {true, false})
+  {
+    SCOPED_TRACE(performer + " " + ref + " " + link + " " + nested);
+    ServerConfig serverConfig;
+    serverConfig.SetUseLevels(useLevels);
+    serverConfig.SetSdfString(R"(<sdf version="1.9"><world name="names">
+      <model name="robot"><link name=")" + link + R"("/>
+        <model name=")" + nested + R"("><link name="nested_link"/></model>
+      </model>
+      <actor name="person"/>
+      <model name="tile"><link name="tile_link"/></model>
+      <light type="point" name="lamp"/>
+      <plugin name="gz::sim" filename="dummy">
+        <performer name=")" + performer + R"(">
+          <ref>)" + ref + R"(</ref>
+          <geometry><box><size>1 1 1</size></box></geometry>
+        </performer>
+        <level name="level">
+          <geometry><box><size>9 9 9</size></box></geometry>
+          <ref>tile</ref>
+          <ref>lamp</ref>
+        </level>
+      </plugin></world></sdf>)");
+    Server server(serverConfig);
+
+    // Names of the performer's parent and of the loaded models and lights
+    std::string parent;
+    std::multiset<std::string> loaded;
+    test::Relay testSystem;
+    testSystem.OnPostUpdate([&](const UpdateInfo &,
+                                const EntityComponentManager &_ecm)
+    {
+      const Entity parentEntity = _ecm.ParentEntity(
+          _ecm.EntityByComponents(components::Performer()));
+      parent = _ecm.ComponentData<components::Name>(parentEntity).value_or("");
+      EXPECT_TRUE(_ecm.EntityHasComponentType(
+          _ecm.ParentEntity(parentEntity), components::World::typeId));
+
+      loaded.clear();
+      _ecm.Each<components::Name>(
+          [&](const Entity &_entity, const components::Name *_name) -> bool
+          {
+            if (_ecm.EntityHasComponentType(
+                  _entity, components::Model::typeId) ||
+                _ecm.EntityHasComponentType(
+                  _entity, components::Light::typeId))
+            {
+              loaded.insert(_name->Data());
+            }
+            return true;
+          });
+    });
+    server.AddSystem(testSystem.systemPtr);
+    server.Run(true, 3, false);
+
+    EXPECT_EQ(ref, parent);
+    EXPECT_EQ((std::multiset<std::string>{"lamp", nested, "robot", "tile"}),
+        loaded);
+  }
 }
