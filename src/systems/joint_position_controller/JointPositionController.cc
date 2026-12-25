@@ -40,6 +40,7 @@
 #include "gz/sim/components/Actuators.hh"
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/JointForceCmd.hh"
+#include "gz/sim/components/JointVelocity.hh"
 #include "gz/sim/components/JointVelocityCmd.hh"
 #include "gz/sim/components/JointPosition.hh"
 #include "gz/sim/Model.hh"
@@ -189,6 +190,9 @@ class gz::sim::systems::JointPositionControllerPrivate
   /// \brief Position PID controller.
   public: math::PID posPid;
 
+  /// \brief Use joint velocity instead of the error derivative for the D term.
+  public: bool derivativeOnMeasurement{false};
+
   /// \brief Joint index to be used.
   public: unsigned int jointIndex = 0u;
 
@@ -321,6 +325,10 @@ void JointPositionController::Configure(const Entity &_entity,
     }
   }
 
+  using Mode = JointPositionControllerPrivate::OperationMode;
+  this->dataPtr->derivativeOnMeasurement = this->dataPtr->mode == Mode::PID &&
+      _sdf->Get<bool>("derivative_on_measurement", false).first;
+
   this->dataPtr->posPid.Init(p, i, d, iMax, iMin, cmdMax, cmdMin, cmdOffset);
 
 
@@ -415,6 +423,8 @@ void JointPositionController::Configure(const Entity &_entity,
   gzdbg << "p_gain: ["     << p         << "]"            << std::endl;
   gzdbg << "i_gain: ["     << i         << "]"            << std::endl;
   gzdbg << "d_gain: ["     << d         << "]"            << std::endl;
+  gzdbg << "derivative_on_measurement: ["
+        << this->dataPtr->derivativeOnMeasurement << "]" << std::endl;
   gzdbg << "i_max: ["      << iMax      << "]"            << std::endl;
   gzdbg << "i_min: ["      << iMin      << "]"            << std::endl;
   gzdbg << "cmd_max: ["    << cmdMax    << "]"            << std::endl;
@@ -559,18 +569,15 @@ void JointPositionController::PreUpdate(
     this->dataPtr->cmdOffset.Update();
   }
 
-  // Create joint position component if one doesn't exist
-  auto jointPosComp = _ecm.Component<components::JointPosition>(
-      this->dataPtr->jointEntities[0]);
-  if (!jointPosComp)
-  {
-    _ecm.CreateComponent(this->dataPtr->jointEntities[0],
-        components::JointPosition());
-  }
+  // Request both feedback components together so physics can populate them
+  // in the same step. Only the first joint supplies feedback.
+  const Entity feedbackJoint = this->dataPtr->jointEntities.front();
+  const auto *jointPosComp =
+      _ecm.ComponentDefault<components::JointPosition>(feedbackJoint);
+  const auto *jointVelComp = this->dataPtr->derivativeOnMeasurement ?
+      _ecm.ComponentDefault<components::JointVelocity>(feedbackJoint) : nullptr;
 
-  // We just created the joint position component, give one iteration for the
-  // physics system to update its size
-  if (jointPosComp == nullptr || jointPosComp->Data().empty())
+  if (!jointPosComp || jointPosComp->Data().empty())
     return;
 
   // Sanity check: Make sure that the joint index is valid.
@@ -625,6 +632,29 @@ void JointPositionController::PreUpdate(
     {
       // Update velocity command.
       _ecm.SetComponentData<components::JointVelocityCmd>(joint, {targetVel});
+    }
+    return;
+  }
+
+  if (this->dataPtr->derivativeOnMeasurement)
+  {
+    const auto axis = this->dataPtr->jointIndex;
+    if (!jointVelComp || axis >= jointVelComp->Data().size())
+      return;
+
+    // Error is position - target, so pass positive velocity. Advance the
+    // shared PID just once per measurement, even for multiple joints.
+    const double force = this->dataPtr->posPid.Update(
+        error, jointVelComp->Data()[axis], _info.dt);
+    const auto dofs = jointPosComp->Data().size();
+    for (Entity joint : this->dataPtr->jointEntities)
+    {
+      auto *cmd = _ecm.ComponentDefault<components::JointForceCmd>(joint);
+      if (!cmd)
+        continue;
+      // Keep commands for other axes and write to the feedback axis.
+      cmd->Data().resize(dofs);
+      cmd->Data()[axis] = force;
     }
     return;
   }

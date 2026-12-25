@@ -51,6 +51,7 @@ namespace systems
   ///
   /// - `<joint_name>` The name of the joint to control. Required parameter.
   /// Can also include multiple `<joint_name>` for identical joints.
+  /// The first joint provides the position and velocity feedback.
   ///
   /// - `<joint_index>` Axis of the joint to control. Optional parameter.
   /// The default value is 0.
@@ -71,7 +72,16 @@ namespace systems
   /// The default value is 0.1.
   ///
   /// - `<d_gain>` The derivative gain of the PID. Optional parameter.
-  /// The default value is 0.01
+  /// By default, this acts on the rate of change of position error, including
+  /// changes to the target position. The default value is 0.01.
+  ///
+  /// - `<derivative_on_measurement>` Set to true to avoid a derivative kick
+  /// when the target changes. The controller waits for velocity feedback on
+  /// the selected axis and uses `-d_gain * joint_velocity` as the derivative
+  /// term. The total PID command is still limited by `<cmd_min>` and
+  /// `<cmd_max>`. This force is applied explicitly. The physics engine's
+  /// implicit joint damping is unaffected.
+  /// Defaults to false. Ignored when `<use_velocity_commands>` is true.
   ///
   /// - `<i_max>` The integral upper limit of the PID. Optional parameter.
   /// The default value is 1.
