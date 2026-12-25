@@ -113,6 +113,15 @@ namespace systems
   ///       (Va / (propeller_revolution * propeller_diameter))
   ///   ```
   ///
+  /// ## Components
+  ///
+  /// This system uses the following components:
+  ///
+  /// - gz::sim::components::ThrusterCmd: Commanded thrust in Newtons, or
+  ///   angular velocity in radians per second if `<use_angvel_cmd>` is true.
+  ///   Set it on the propeller joint to command the thruster without using the
+  ///   topic. A command received on the topic replaces the value set here.
+  ///
   /// ## Example
   ///
   /// An example configuration is installed with Gazebo. The example
