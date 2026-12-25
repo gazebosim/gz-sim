@@ -221,6 +221,10 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   /// \brief Current simulation time.
   public: std::chrono::steady_clock::duration simTime{0};
 
+  /// \brief Simulation time the sensors were last updated for, a copy of
+  /// simTime for the rendering thread's own use.
+  public: std::chrono::steady_clock::duration updateTime{0};
+
   /// \brief Current simulation time.
   public: std::chrono::steady_clock::duration nextUpdateTime{
     std::chrono::steady_clock::duration::max()};
@@ -627,7 +631,13 @@ void DopplerVelocityLogSystem::Implementation::OnRender()
 
     auto closestUpdateTime = std::chrono::steady_clock::duration::max();
 
-    std::lock_guard<std::mutex> timeLock(this->timeMutex);
+    // Only the times are shared with the simulation thread, so the mutex is
+    // held only to read and write them: holding it across the sensor
+    // updates, which render and read back, made DoPostUpdate wait for them.
+    {
+      std::lock_guard<std::mutex> timeLock(this->timeMutex);
+      this->updateTime = this->simTime;
+    }
 
     for (const auto & [_, sensorId] : this->sensorIdPerEntity)
     {
@@ -635,7 +645,7 @@ void DopplerVelocityLogSystem::Implementation::OnRender()
           this->sensorManager.Sensor(sensorId);
 
       constexpr bool kForce = true;
-      if (sensor->Update(this->simTime, !kForce))
+      if (sensor->Update(this->updateTime, !kForce))
       {
         this->updatedSensorIds.push_back(sensorId);
       }
@@ -643,7 +653,11 @@ void DopplerVelocityLogSystem::Implementation::OnRender()
       closestUpdateTime = std::min(
           sensor->NextDataUpdateTime(), closestUpdateTime);
     }
-    this->nextUpdateTime = closestUpdateTime;
+
+    {
+      std::lock_guard<std::mutex> timeLock(this->timeMutex);
+      this->nextUpdateTime = closestUpdateTime;
+    }
 
     this->needsUpdate = false;
   }
@@ -654,14 +668,13 @@ void DopplerVelocityLogSystem::Implementation::OnPostRender()
 {
   GZ_PROFILE("DopplerVelocityLogSystem::Implementation::OnPostRender");
 
-  std::lock_guard<std::mutex> timeLock(this->timeMutex);
-
+  // updatedSensorIds and updateTime belong to the rendering thread
   for (const auto & sensorId : this->updatedSensorIds)
   {
     auto *sensor =
         dynamic_cast<gz::sensors::DopplerVelocityLog *>(
             this->sensorManager.Sensor(sensorId));
-    sensor->PostUpdate(this->simTime);
+    sensor->PostUpdate(this->updateTime);
   }
   this->updatedSensorIds.clear();
 }
