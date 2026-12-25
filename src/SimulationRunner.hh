@@ -518,6 +518,16 @@ namespace gz
       /// \brief Desired real time factor
       private: double desiredRtf{1.0};
 
+      /// \brief Step size to restore on reset.
+      private: std::chrono::steady_clock::duration initialStepSize{10ms};
+
+      /// \brief Desired real time factor to restore on reset.
+      private: double initialDesiredRtf{1.0};
+
+      /// \brief Update period to restore on reset. It is derived from the
+      /// world's physics unless SetUpdatePeriod was called.
+      private: std::chrono::steady_clock::duration initialUpdatePeriod{2ms};
+
       /// \brief Connection to the pause event.
       private: gz::common::ConnectionPtr pauseConn;
 
