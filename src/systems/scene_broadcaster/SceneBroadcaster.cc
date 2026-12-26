@@ -569,16 +569,20 @@ void SceneBroadcasterPrivate::PoseUpdate(const UpdateInfo &_info,
           pose->set_id(_entity);
         }
 
-        // Check whether parent model is static
-        auto staticComp = _manager.Component<components::Static>(
-          _parentComp->Data());
-        if (dyPoseConnections && !staticComp->Data())
+        if (dyPoseConnections)
         {
-          // Add to dynamic pose msg
-          auto dyPose = dyPoseMsg->add_pose();
-          msgs::Set(dyPose, _poseComp->Data());
-          dyPose->set_name(_nameComp->Data());
-          dyPose->set_id(_entity);
+          // Check whether parent is static (actors and other non-model parents
+          // do not have a Static component)
+          auto staticComp = _manager.Component<components::Static>(
+              _parentComp->Data());
+          if (!staticComp || !staticComp->Data())
+          {
+            // Add to dynamic pose msg
+            auto dyPose = dyPoseMsg->add_pose();
+            msgs::Set(dyPose, _poseComp->Data());
+            dyPose->set_name(_nameComp->Data());
+            dyPose->set_id(_entity);
+          }
         }
 
         return true;

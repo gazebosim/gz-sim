@@ -39,6 +39,9 @@
 #pragma warning(pop)
 #endif
 
+#include <atomic>
+#include <mutex>
+#include <set>
 #include <thread>
 
 #include <gz/common/Console.hh>
@@ -1097,6 +1100,76 @@ TEST_P(SceneBroadcasterTest,
 
   // Should have found 1 projector
   EXPECT_EQ(1, count);
+}
+
+/////////////////////////////////////////////////
+// See https://github.com/gazebosim/gz-sim/issues/2880
+TEST_P(SceneBroadcasterTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(DynamicPoseInfoWithActor))
+{
+  const std::string sdfStr = R"(
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <world name="default">
+    <plugin filename="gz-sim-scene-broadcaster-system"
+            name="gz::sim::systems::SceneBroadcaster"/>
+    <model name="static_box">
+      <static>true</static>
+      <link name="static_link"/>
+    </model>
+    <model name="dynamic_box">
+      <link name="dynamic_link"/>
+    </model>
+    <actor name="actor_with_link">
+      <link name="actor_link"/>
+      <script>
+        <trajectory id="0" type="linear">
+          <waypoint>
+            <time>0</time>
+            <pose>0 0 0 0 0 0</pose>
+          </waypoint>
+        </trajectory>
+      </script>
+    </actor>
+  </world>
+</sdf>)";
+
+  sim::ServerConfig serverConfig;
+  serverConfig.SetSdfString(sdfStr);
+
+  sim::Server server(serverConfig);
+
+  transport::Node node;
+  std::atomic<bool> received{false};
+  std::mutex mutex;
+  std::set<std::string> poseNames;
+  std::function<void(const msgs::Pose_V &)> cb = [&](const msgs::Pose_V &_msg)
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (int p = 0; p < _msg.pose_size(); ++p)
+    {
+      poseNames.insert(_msg.pose(p).name());
+    }
+    received = true;
+  };
+  EXPECT_TRUE(node.Subscribe("/world/default/dynamic_pose/info", cb));
+
+  server.Run(true, 1, false);
+
+  unsigned int sleep{0u};
+  unsigned int maxSleep{30u};
+  // cppcheck-suppress unmatchedSuppression
+  // cppcheck-suppress knownConditionTrueFalse
+  while (!received && sleep++ < maxSleep)
+    GZ_SLEEP_MS(100);
+
+  EXPECT_TRUE(received);
+  std::lock_guard<std::mutex> lock(mutex);
+  EXPECT_EQ(1u, poseNames.count("dynamic_box"));
+  EXPECT_EQ(1u, poseNames.count("dynamic_link"));
+  EXPECT_EQ(1u, poseNames.count("actor_link"));
+  EXPECT_EQ(0u, poseNames.count("static_box"));
+  EXPECT_EQ(0u, poseNames.count("static_link"));
 }
 
 // Run multiple times
