@@ -3703,3 +3703,80 @@ TEST_F(PhysicsSystemFixture,
   double zFinal = modelPose.Pos().Z();
   EXPECT_LT(zFinal, 0.0);
 }
+
+/////////////////////////////////////////////////
+TEST_F(PhysicsSystemFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ExactStopUpdatesVelocityAndAcceleration))
+{
+  const std::string sdfStr = R"(
+<sdf version="1.9">
+  <world name="test">
+    <gravity>0 0 0</gravity>
+    <physics name="p" type="ignored">
+      <max_step_size>0.001</max_step_size>
+    </physics>
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <model name="slider">
+      <link name="box">
+        <inertial><mass>1</mass></inertial>
+      </link>
+      <joint name="slide" type="prismatic">
+        <parent>world</parent>
+        <child>box</child>
+        <axis><xyz>1 0 0</xyz></axis>
+      </joint>
+    </model>
+  </world>
+</sdf>)";
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(sdfStr);
+  Server server(serverConfig);
+
+  class StopCheckSystem
+      : public System,
+        public ISystemPreUpdate,
+        public ISystemPostUpdate
+  {
+    public: int step{0};
+    public: double velX{1.0};
+    public: double accX{1.0};
+
+    public: void PreUpdate(const UpdateInfo &_info,
+                           EntityComponentManager &_ecm) final
+    {
+      if (_info.paused)
+        return;
+      ++this->step;
+      auto joint = Joint(_ecm.EntityByComponents(components::Name("slide")));
+      auto link = Link(_ecm.EntityByComponents(components::Name("box")));
+      if (this->step == 1)
+      {
+        link.EnableVelocityChecks(_ecm);
+        link.EnableAccelerationChecks(_ecm);
+      }
+      double f = this->step == 1 ? 8.0 : (this->step == 2 ? -8.0 : 0.0);
+      joint.SetForce(_ecm, {f});
+    }
+
+    public: void PostUpdate(const UpdateInfo &_info,
+                            const EntityComponentManager &_ecm) final
+    {
+      if (_info.paused)
+        return;
+      auto link = Link(_ecm.EntityByComponents(components::Name("box")));
+      if (auto v = link.WorldLinearVelocity(_ecm))
+        this->velX = v->X();
+      if (auto a = link.WorldLinearAcceleration(_ecm))
+        this->accX = a->X();
+    }
+  };
+
+  auto checker = std::make_shared<StopCheckSystem>();
+  server.AddSystem(checker);
+  server.Run(true, 3, false);
+
+  EXPECT_NEAR(0.0, checker->velX, 1e-6);
+  EXPECT_NEAR(0.0, checker->accX, 1e-6);
+}

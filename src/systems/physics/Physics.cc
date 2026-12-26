@@ -4006,6 +4006,27 @@ std::map<Entity, physics::FrameData3d> PhysicsPrivate::ChangedLinks(
 
           linkFrameData[_entity] = frameData;
         }
+        else if (
+            _ecm.EntityHasComponentType(_entity,
+                components::LinearVelocity::typeId) ||
+            _ecm.EntityHasComponentType(_entity,
+                components::AngularVelocity::typeId) ||
+            _ecm.EntityHasComponentType(_entity,
+                components::WorldLinearVelocity::typeId) ||
+            _ecm.EntityHasComponentType(_entity,
+                components::WorldAngularVelocity::typeId) ||
+            _ecm.EntityHasComponentType(_entity,
+                components::LinearAcceleration::typeId) ||
+            _ecm.EntityHasComponentType(_entity,
+                components::AngularAcceleration::typeId) ||
+            _ecm.EntityHasComponentType(_entity,
+                components::WorldLinearAcceleration::typeId) ||
+            _ecm.EntityHasComponentType(_entity,
+                components::WorldAngularAcceleration::typeId))
+        {
+          // Refresh requested velocity/acceleration even when pose is unchanged
+          linkFrameData[_entity] = frameData;
+        }
 
         return true;
       });
