@@ -1602,6 +1602,11 @@ void SimulationRunner::ProcessWorldControl()
     // Play / pause
     this->SetPaused(control.pause);
 
+    // A reset or a plain pause drops the steps that haven't run yet. Otherwise
+    // they would pause simulation later, after an unrelated play.
+    if (control.rewind || (control.pause && control.multiStep == 0))
+      this->pendingSimIterations = 0;
+
     // Step, only if we are paused.
     if (this->Paused() && control.multiStep > 0)
     {
