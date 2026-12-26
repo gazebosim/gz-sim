@@ -357,6 +357,132 @@ TEST_P(SceneBroadcasterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(DeletedTopic))
 }
 
 /////////////////////////////////////////////////
+/// Test that removing only a link (not its model) publishes the link id.
+TEST_P(SceneBroadcasterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(DeletedLinkTopic))
+{
+  sim::ServerConfig serverConfig;
+  serverConfig.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
+                          "/test/worlds/shapes.sdf");
+  sim::Server server(serverConfig);
+
+  transport::Node node;
+  std::vector<msgs::UInt32_V> deletionMsgs;
+  std::function<void(const msgs::UInt32_V &)> collectMsgs =
+      [&deletionMsgs](const msgs::UInt32_V &_msg)
+      {
+        deletionMsgs.push_back(_msg);
+      };
+  node.Subscribe("/world/default/scene/deletion", collectMsgs);
+
+  auto modelId = server.EntityByName("cylinder");
+  auto linkId = server.EntityByName("cylinder_link");
+  ASSERT_TRUE(modelId.has_value());
+  ASSERT_TRUE(linkId.has_value());
+
+  server.Run(true, 1, false);
+  EXPECT_EQ(0u, deletionMsgs.size());
+
+  // Remove only the link, keep the model.
+  server.RequestRemoveEntity(linkId.value(), false);
+  server.Run(true, 10, false);
+
+  EXPECT_TRUE(server.HasEntity("cylinder"));
+  EXPECT_FALSE(server.HasEntity("cylinder_link"));
+
+  ASSERT_EQ(1u, deletionMsgs.size());
+  const auto &data = deletionMsgs.front().data();
+  EXPECT_NE(data.cend(),
+      std::find(data.cbegin(), data.cend(), linkId.value()));
+
+  // Downstream check: the model is still in the scene, without the link.
+  msgs::Scene scene;
+  bool result{false};
+  EXPECT_TRUE(node.Request("/world/default/scene/info", 5000u, scene, result));
+  EXPECT_TRUE(result);
+
+  bool foundModel{false};
+  for (const auto &model : scene.model())
+  {
+    if (model.name() != "cylinder")
+      continue;
+    foundModel = true;
+    EXPECT_EQ(0, model.link_size());
+  }
+  EXPECT_TRUE(foundModel);
+}
+
+/////////////////////////////////////////////////
+/// Test that removing one link leaves the model and its sibling links.
+TEST_P(SceneBroadcasterTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(DeletedLinkKeepsSiblings))
+{
+  sim::ServerConfig serverConfig;
+  serverConfig.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
+                          "/test/worlds/ackermann_steering_only.sdf");
+  sim::Server server(serverConfig);
+
+  std::vector<msgs::UInt32_V> deletionMsgs;
+  std::mutex deletionMutex;
+  transport::Node node;
+  std::function<void(const msgs::UInt32_V &)> collectMsgs =
+      [&](const msgs::UInt32_V &_msg)
+      {
+        std::lock_guard<std::mutex> lock(deletionMutex);
+        deletionMsgs.push_back(_msg);
+      };
+  ASSERT_TRUE(node.Subscribe("/world/ackermann_steering/scene/deletion",
+      collectMsgs));
+
+  auto linkId = server.EntityByName("rear_right_wheel");
+  ASSERT_TRUE(server.EntityByName("vehicle").has_value());
+  ASSERT_TRUE(linkId.has_value());
+
+  server.Run(true, 1, false);
+  ASSERT_TRUE(server.RequestRemoveEntity(linkId.value(), false));
+  server.Run(true, 10, false);
+
+  std::vector<msgs::UInt32_V> receivedMsgs;
+  {
+    std::lock_guard<std::mutex> lock(deletionMutex);
+    receivedMsgs = deletionMsgs;
+  }
+
+  ASSERT_EQ(1u, receivedMsgs.size());
+  const auto &data = receivedMsgs.front().data();
+  EXPECT_NE(data.cend(),
+      std::find(data.cbegin(), data.cend(), linkId.value()));
+
+  msgs::Scene scene;
+  bool result{false};
+  EXPECT_TRUE(node.Request("/world/ackermann_steering/scene/info", 5000u,
+      scene, result));
+  EXPECT_TRUE(result);
+
+  bool foundModel{false};
+  bool foundChassis{false};
+  bool foundRemoved{false};
+  int linkCount{0};
+  for (const auto &model : scene.model())
+  {
+    if (model.name() != "vehicle")
+      continue;
+    foundModel = true;
+    linkCount = model.link_size();
+    for (const auto &link : model.link())
+    {
+      if (link.name() == "chassis")
+        foundChassis = true;
+      if (link.name() == "rear_right_wheel")
+        foundRemoved = true;
+    }
+  }
+  EXPECT_TRUE(foundModel);
+  EXPECT_TRUE(foundChassis);
+  EXPECT_FALSE(foundRemoved);
+  EXPECT_EQ(6, linkCount);
+}
+
+/////////////////////////////////////////////////
 /// Test whether the scene is updated when a model is spawned.
 TEST_P(SceneBroadcasterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(SpawnedModel))
 {
