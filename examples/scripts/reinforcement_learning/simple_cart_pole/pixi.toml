@@ -1,0 +1,20 @@
+[workspace]
+name = "simple_cart_pole"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[tasks]
+world = "gz sim cart_pole.sdf"
+train = "python cart_pole_env.py"
+
+[dependencies]
+gymnasium = "1.*"
+gz-math-python = "9.*"
+gz-sim = "10.*"
+numpy = "2.*"
+stable-baselines3 = "2.*"
+
+# Keep a sourced ROS or Gazebo installation from overriding this environment.
+[activation.env]
+PYTHONPATH = ""
+GZ_CONFIG_PATH = "$CONDA_PREFIX/share/gz"

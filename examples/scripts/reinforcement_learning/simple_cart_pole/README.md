@@ -41,6 +41,54 @@ export PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION=python
 ```
 
 
+## Alternative: use Pixi
+
+Instead of the virtual environment above, you can use [Pixi](https://pixi.sh) to
+install Gazebo and the Python dependencies from conda-forge. You don't need an
+existing Gazebo installation or any of the VENV steps.
+
+This setup supports Linux x86-64 only. It was tested with Gazebo Sim 10.8.0 (Jetty)
+from conda-forge, but `pixi.toml` allows any 10.x release (`gz-sim = "10.*"`). This
+repository does not include a `pixi.lock`, so a new installation can get a newer
+10.x release and newer versions of the Python dependencies.
+
+Pixi does not build or use the Gazebo sources in this repository, so this setup won't
+pick up changes from the Gazebo Sim 11 development branch.
+
+First [install Pixi](https://pixi.sh/latest/installation/). Then, from the root of
+this repository, install the environment:
+```
+cd examples/scripts/reinforcement_learning/simple_cart_pole
+pixi install
+```
+The download is large: the environment and package cache take several gigabytes.
+
+To see the environment, launch the world:
+```
+pixi run world
+```
+
+Close Gazebo, then train the policy:
+```
+pixi run train
+```
+
+To run your own commands in the environment, start an interactive shell.
+Press Ctrl-D to leave the environment.
+```
+pixi shell
+```
+
+`pixi run world` needs a graphical display. `pixi run train` trains without one, but
+the script then opens the Gazebo GUI to show the trained policy. Without a display,
+the GUI process fails with a Qt error at that point, even though training succeeded.
+
+If you have sourced a ROS or Gazebo installation, its `PYTHONPATH` can make Python
+import the wrong Gazebo bindings, and its `GZ_CONFIG_PATH` can make `gz sim` run the
+wrong Gazebo version. `pixi.toml` therefore clears `PYTHONPATH` and points
+`GZ_CONFIG_PATH` to the Pixi environment. This only applies inside the Pixi
+environment, so your own shell is not changed.
+
 ## Exploring the environment
 
 You can see the environment by using `gz sim cart_pole.sdf`.
