@@ -134,6 +134,7 @@ set(tests_needing_display
   markers.cc
   mesh_uri.cc
   optical_tactile_plugin.cc
+  render_util.cc
   reset_sensors.cc
   rgbd_camera.cc
   scene_manager.cc
