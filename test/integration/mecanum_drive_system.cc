@@ -17,10 +17,13 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <sstream>
 #include <string>
-#include <vector>
-#include <functional>
 #include <thread>
+#include <vector>
 
 #include <gz/msgs/odometry.pb.h>
 #include <gz/msgs/pose_v.pb.h>
@@ -42,6 +45,7 @@
 #include "gz/sim/Server.hh"
 
 #include "../helpers/Relay.hh"
+#include "../helpers/Subscription.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 #define tol 10e-4
@@ -566,4 +570,192 @@ TEST_F(MecanumDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose_VCustomTfTopic))
   ASSERT_NE(maxSleep, sleep);
 
   EXPECT_EQ(5u, odomPosesCount);
+}
+
+namespace
+{
+struct OdomSample
+{
+  double t;
+  double vx;
+  double vy;
+  double wz;
+};
+
+struct OdomRecorder
+{
+  OdomRecorder()
+  {
+    this->odom.Subscribe(this->node, "/model/vehicle_blue/odometry");
+  }
+
+  std::vector<OdomSample> Samples()
+  {
+    for (const auto &m : this->odom.ReadMessages())
+    {
+      this->samples.push_back({
+          m.header().stamp().sec() + m.header().stamp().nsec() * 1e-9,
+          m.twist().linear().x(),
+          m.twist().linear().y(),
+          m.twist().angular().z()});
+    }
+    return this->samples;
+  }
+
+  std::vector<OdomSample> samples;
+  transport::Node node;
+  Subscription<msgs::Odometry> odom;
+};
+
+/// \brief Load mecanum_drive.sdf and insert an element in the plugin.
+std::string worldWithElement(const std::string &_elem)
+{
+  std::ifstream in(common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test", "worlds", "mecanum_drive.sdf"));
+  std::stringstream ss;
+  ss << in.rdbuf();
+  std::string sdf = ss.str();
+  if (_elem.empty())
+    return sdf;
+  const auto plugin = sdf.find("gz-sim-mecanum-drive-system");
+  const auto close = sdf.find("</plugin>", plugin);
+  if (plugin != std::string::npos && close != std::string::npos)
+    sdf.insert(close, _elem);
+  return sdf;
+}
+
+bool sendCmd(transport::Node::Publisher &_pub, double _x, double _y,
+    double _wz)
+{
+  for (int i = 0; i < 100 && !_pub.HasConnections(); ++i)
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  if (!_pub.HasConnections())
+    return false;
+  msgs::Twist msg;
+  msg.mutable_linear()->set_x(_x);
+  msg.mutable_linear()->set_y(_y);
+  msg.mutable_angular()->set_z(_wz);
+  _pub.Publish(msg);
+  return true;
+}
+
+void advance(Server &_server, OdomRecorder &_rec, size_t _steps)
+{
+  _server.Run(true, _steps, false);
+  // 1 ms step, 50 Hz odometry: one message every 20 iterations.
+  ASSERT_TRUE(_rec.odom.WaitForMessages(
+      *_server.IterationCount() / 20, std::chrono::seconds(10)));
+}
+
+void startMoving(Server &_server, OdomRecorder &_rec,
+    transport::Node::Publisher &_pub, double _x, double _y, double _wz)
+{
+  ASSERT_TRUE(sendCmd(_pub, _x, _y, _wz));
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  do
+  {
+    ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+    ASSERT_NO_FATAL_FAILURE(advance(_server, _rec, 20));
+  } while (_rec.Samples().back().vx <= 0.01);
+}
+
+OdomSample sampleAt(const std::vector<OdomSample> &_samples, double _t)
+{
+  OdomSample out{0, 0, 0, 0};
+  for (const auto &s : _samples)
+  {
+    if (s.t <= _t)
+      out = s;
+  }
+  return out;
+}
+}  // namespace
+
+/////////////////////////////////////////////////
+TEST_F(MecanumDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(MaxCommandAge))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(
+      worldWithElement("<max_command_age>1.0</max_command_age>"));
+  Server server(serverConfig);
+  server.SetUpdatePeriod(0ns);
+
+  OdomRecorder rec;
+  transport::Node node;
+  auto pub = node.Advertise<msgs::Twist>("/model/vehicle_blue/cmd_vel");
+
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 100));
+  ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.4, 0.3, 0.2));
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 3000));
+
+  const std::vector<OdomSample> samples = rec.Samples();
+  ASSERT_GT(samples.size(), 100u);
+
+  const auto start = std::find_if(samples.begin(), samples.end(),
+      [](const OdomSample &_o) { return _o.vx > 0.01; });
+  ASSERT_NE(samples.end(), start);
+  const double t0 = start->t;
+
+  // Moving in all three components before the timeout.
+  const auto before = sampleAt(samples, t0 + 0.8);
+  EXPECT_NEAR(0.4, before.vx, 0.08);
+  EXPECT_GT(std::abs(before.vy), 0.1);
+  EXPECT_GT(std::abs(before.wz), 0.05);
+
+  // Smooth deceleration, bounded by the 1 m/s^2 linear limit.
+  const auto mid = sampleAt(samples, t0 + 1.25);
+  EXPECT_GT(mid.vx, 0.02);
+  EXPECT_LT(mid.vx, 0.35);
+  for (size_t i = 1; i < samples.size(); ++i)
+  {
+    if (samples[i].t < t0 + 0.8 || samples[i].t > t0 + 1.9)
+      continue;
+    const double dt = samples[i].t - samples[i - 1].t;
+    EXPECT_LT(samples[i - 1].vx - samples[i].vx, 1.0 * dt + 0.05)
+        << "linear x, t=" << samples[i].t;
+    EXPECT_LT(samples[i - 1].vy - samples[i].vy, 1.0 * dt + 0.05)
+        << "linear y, t=" << samples[i].t;
+    EXPECT_LT(samples[i - 1].wz - samples[i].wz, 2.0 * dt + 0.05)
+        << "angular z, t=" << samples[i].t;
+  }
+
+  // Everything has expired afterwards.
+  for (const auto &s : samples)
+  {
+    if (s.t > t0 + 1.9)
+    {
+      EXPECT_NEAR(0.0, s.vx, 0.03) << "t=" << s.t;
+      EXPECT_NEAR(0.0, s.vy, 0.03) << "t=" << s.t;
+      EXPECT_NEAR(0.0, s.wz, 0.03) << "t=" << s.t;
+    }
+  }
+
+  // A fresh command moves the vehicle again.
+  ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.4, 0.0, 0.0));
+  ASSERT_NO_FATAL_FAILURE(advance(server, rec, 700));
+  EXPECT_NEAR(0.4, rec.Samples().back().vx, 0.08);
+}
+
+/////////////////////////////////////////////////
+TEST_F(MecanumDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(NoCommandAge))
+{
+  for (const std::string &elem : {std::string(),
+      std::string("<max_command_age>0</max_command_age>"),
+      std::string("<max_command_age>-1</max_command_age>")})
+  {
+    ServerConfig serverConfig;
+    serverConfig.SetSdfString(worldWithElement(elem));
+    Server server(serverConfig);
+    server.SetUpdatePeriod(0ns);
+
+    OdomRecorder rec;
+    transport::Node node;
+    auto pub = node.Advertise<msgs::Twist>("/model/vehicle_blue/cmd_vel");
+
+    ASSERT_NO_FATAL_FAILURE(advance(server, rec, 100));
+    ASSERT_NO_FATAL_FAILURE(startMoving(server, rec, pub, 0.4, 0.0, 0.0));
+    ASSERT_NO_FATAL_FAILURE(advance(server, rec, 3000));
+    EXPECT_NEAR(0.4, rec.Samples().back().vx, 0.08) << elem;
+  }
 }

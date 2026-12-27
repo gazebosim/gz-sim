@@ -66,6 +66,13 @@ namespace systems
   /// - `<odom_publish_frequency>`: Odometry publication frequency. This
   /// element is optional, and the default value is 50Hz.
   ///
+  /// - `<max_command_age>`: Maximum age, in seconds of simulation time, of a
+  /// velocity command. Once the latest command is older than this, the target
+  /// velocity becomes zero. The speed, acceleration and jerk limits still
+  /// apply, so the vehicle decelerates smoothly. This element is optional.
+  /// A value less than or equal to zero, or omitting the element, disables the
+  /// timeout. The default is disabled.
+  ///
   /// - `<topic>`: Custom topic that this system will subscribe to in order to
   /// receive command velocity messages. This element is optional, and the
   /// default value is `/model/{name_of_model}/cmd_vel`. If the model has a

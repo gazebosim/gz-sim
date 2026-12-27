@@ -171,6 +171,16 @@ class gz::sim::systems::MecanumDrivePrivate
   /// \brief A mutex to protect the target velocity command.
   public: std::mutex mutex;
 
+  /// \brief Maximum age of a command. duration::max() means disabled.
+  public: std::chrono::steady_clock::duration maxCommandAge
+    {std::chrono::steady_clock::duration::max()};
+
+  /// \brief Sim time at which the last command was stamped.
+  public: std::chrono::steady_clock::duration lastCommandTime{0};
+
+  /// \brief True if a command arrived and has not been stamped yet.
+  public: bool hasNewCommand{false};
+
   /// \brief frame_id from sdf.
   public: std::string sdfFrameId;
 
@@ -240,6 +250,24 @@ void MecanumDrive::Configure(const Entity &_entity,
       this->dataPtr->wheelbase).first;
   this->dataPtr->wheelRadius = _sdf->Get<double>("wheel_radius",
       this->dataPtr->wheelRadius).first;
+
+  if (_sdf->HasElement("max_command_age"))
+  {
+    const double seconds = _sdf->Get<double>("max_command_age");
+    if (seconds > 0)
+    {
+      this->dataPtr->maxCommandAge =
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+          std::chrono::duration<double>(seconds));
+      gzdbg << "MecanumDrive commands will time out after " << seconds
+            << " seconds" << std::endl;
+    }
+    else
+    {
+      gzwarn << "MecanumDrive <max_command_age> <= 0, command timeout "
+             << "disabled." << std::endl;
+    }
+  }
 
   // Instantiate the speed limiters.
   this->dataPtr->limiterLin = std::make_unique<gz::math::SpeedLimiter>();
@@ -747,11 +775,28 @@ void MecanumDrivePrivate::UpdateVelocity(
   double linVel;
   double latVel;
   double angVel;
+  std::chrono::steady_clock::duration lastCmdTime;
   {
     std::lock_guard<std::mutex> lock(this->mutex);
+    if (this->hasNewCommand)
+    {
+      this->lastCommandTime = _info.simTime;
+      this->hasNewCommand = false;
+    }
+    lastCmdTime = this->lastCommandTime;
     linVel = this->targetVel.linear().x();
     latVel = this->targetVel.linear().y();
     angVel = this->targetVel.angular().z();
+  }
+
+  // Zero the target if the command is too old. The limiters below still
+  // apply, so deceleration stays smooth.
+  if (this->maxCommandAge != std::chrono::steady_clock::duration::max() &&
+      (_info.simTime - lastCmdTime) > this->maxCommandAge)
+  {
+    linVel = 0;
+    latVel = 0;
+    angVel = 0;
   }
 
   // Limit the target velocity if needed.
@@ -791,6 +836,7 @@ void MecanumDrivePrivate::OnCmdVel(const msgs::Twist &_msg)
 {
   std::lock_guard<std::mutex> lock(this->mutex);
   this->targetVel = _msg;
+  this->hasNewCommand = true;
 }
 
 GZ_ADD_PLUGIN(MecanumDrive,
