@@ -221,4 +221,3 @@ TEST_F(ActorFixture, ActorWorldPoseScriptedTrajectory)
   // The actor should move along the trajectory, not remain at initial base pose
   EXPECT_NE(actorPoses.front(), actorPoses.back());
 }
-
