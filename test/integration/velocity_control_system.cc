@@ -264,6 +264,37 @@ TEST_P(VelocityControlTest,
       "vehicle_red", "/model/vehicle_red/link/caster/cmd_vel");
 }
 
+/////////////////////////////////////////////////
+TEST_P(VelocityControlTest,
+  GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetRestoresInitialVelocity))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(
+      std::string(PROJECT_SOURCE_PATH) + "/test/worlds/velocity_control.sdf");
+  Server server(serverConfig);
+
+  transport::Node node;
+  auto pub = node.Advertise<msgs::Twist>("/model/vehicle_blue/cmd_vel");
+
+  msgs::Twist msg;
+  msg.mutable_linear()->set_x(2.0);
+  pub.Publish(msg);
+  server.Run(true, 100, false);
+
+  server.ResetAll();
+  server.Run(true, 50, false);
+
+  auto ecm = server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto vehicle = ecm->EntityByComponents(components::Name("vehicle_blue"));
+  ASSERT_NE(kNullEntity, vehicle);
+  auto linVel = ecm->Component<components::LinearVelocityCmd>(vehicle);
+  if (linVel)
+  {
+    EXPECT_EQ(math::Vector3d::Zero, linVel->Data());
+  }
+}
+
 // Run multiple times
 INSTANTIATE_TEST_SUITE_P(ServerRepeat, VelocityControlTest,
     ::testing::Range(1, 2));
