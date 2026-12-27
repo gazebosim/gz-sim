@@ -307,6 +307,12 @@ void Breadcrumbs::PreUpdate(const UpdateInfo &_info,
     std::set<Entity> processedEntities;
     for (const auto &e : this->pendingGeometryUpdate)
     {
+      if (!_ecm.HasEntity(e))
+      {
+        processedEntities.insert(e);
+        continue;
+      }
+
       Entity perf = _ecm.EntityByComponents(components::Performer(),
                                             components::ParentEntity(e));
       if (perf == kNullEntity)
@@ -340,10 +346,18 @@ void Breadcrumbs::PreUpdate(const UpdateInfo &_info,
     for (auto it = this->autoStaticEntities.begin();
         it != this->autoStaticEntities.end();)
     {
+      if (!_ecm.HasEntity(it->first))
+      {
+        this->autoStaticEntities.erase(it++);
+        continue;
+      }
+
       auto td = _info.simTime - it->second;
       if (td > this->disablePhysicsTime)
       {
-        auto name = _ecm.Component<components::Name>(it->first)->Data();
+        const auto *nameComp = _ecm.Component<components::Name>(it->first);
+        const std::string name =
+            nameComp ? nameComp->Data() : std::to_string(it->first);
         if (!this->MakeStatic(it->first, _ecm))
         {
           gzerr << "Failed to make breadcrumb '" << name
