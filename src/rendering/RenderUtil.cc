@@ -317,6 +317,16 @@ class gz::sim::RenderUtilPrivate
   /// \brief A map of entity ids and pose updates.
   public: std::unordered_map<Entity, math::Pose3d> entityPoses;
 
+  /// \brief The last pose of each entity that was put in entityPoses, so
+  /// only the poses that change are. Used with sensors only. Guarded by
+  /// updateMutex.
+  public: std::unordered_map<Entity, math::Pose3d> lastPoses;
+
+  /// \brief Entities whose pose was not applied, because they have no node
+  /// yet or their updates are paused, to be sent again. Guarded by
+  /// updateMutex.
+  public: std::vector<Entity> posesNotApplied;
+
   /// \brief A map of entity ids and light updates.
   public: std::unordered_map<Entity, msgs::Light> entityLights;
 
@@ -1355,11 +1365,15 @@ void RenderUtil::Update()
   // update entities' pose
   {
     GZ_PROFILE("RenderUtil::Update Poses");
+    std::vector<Entity> notApplied;
     for (const auto &pose : entityPoses)
     {
       auto node = this->dataPtr->sceneManager.NodeById(pose.first);
       if (!node)
+      {
+        notApplied.push_back(pose.first);
         continue;
+      }
 
       // Don't move entity being manipulated (last selected)
       // TODO(anyone) Check top level visual instead of parent
@@ -1380,10 +1394,18 @@ void RenderUtil::Update()
           entityId == this->dataPtr->selectedEntities.back())) ||
           updateNode)
       {
+        notApplied.push_back(pose.first);
         continue;
       }
 
       node->SetLocalPose(pose.second);
+    }
+    if (!notApplied.empty())
+    {
+      std::lock_guard<std::mutex> lock(this->dataPtr->updateMutex);
+      this->dataPtr->posesNotApplied.insert(
+          this->dataPtr->posesNotApplied.end(),
+          notApplied.begin(), notApplied.end());
     }
 
     // update entities' local transformations
@@ -2369,12 +2391,37 @@ void RenderUtilPrivate::UpdateRenderingEntities(
     const EntityComponentManager &_ecm)
 {
   GZ_PROFILE("RenderUtilPrivate::UpdateRenderingEntities");
+  for (const auto entity : this->posesNotApplied)
+    this->lastPoses.erase(entity);
+  this->posesNotApplied.clear();
+
+  // Most entities of a world never move, so in the sensors' scene, which only
+  // the ECM moves, only the poses that changed are applied. The user can move
+  // the visuals of the GUI's scene, which go back to their pose if nothing
+  // else happens, so there every pose is applied in every frame.
+  // The comparison is exact: math::Pose3d's has a tolerance, and slow motion
+  // would be lost in it.
+  auto updatePose = [this](const Entity _entity, const math::Pose3d &_pose)
+  {
+    if (this->enableSensors)
+    {
+      auto [it, isNew] = this->lastPoses.try_emplace(_entity, _pose);
+      if (!isNew && it->second.Pos().Equal(_pose.Pos(), 0.0) &&
+          it->second.Rot().Equal(_pose.Rot(), 0.0))
+      {
+        return;
+      }
+      it->second = _pose;
+    }
+    this->entityPoses[_entity] = _pose;
+  };
+
   _ecm.Each<components::Model, components::Pose>(
       [&](const Entity &_entity,
         const components::Model *,
         const components::Pose *_pose)->bool
       {
-        this->entityPoses[_entity] = _pose->Data();
+        updatePose(_entity, _pose->Data());
         return true;
       });
 
@@ -2383,7 +2430,7 @@ void RenderUtilPrivate::UpdateRenderingEntities(
         const components::Link *,
         const components::Pose *_pose)->bool
       {
-        this->entityPoses[_entity] = _pose->Data();
+        updatePose(_entity, _pose->Data());
         return true;
       });
 
@@ -2393,7 +2440,7 @@ void RenderUtilPrivate::UpdateRenderingEntities(
         const components::Visual *,
         const components::Pose *_pose)->bool
       {
-        this->entityPoses[_entity] = _pose->Data();
+        updatePose(_entity, _pose->Data());
         return true;
       });
 
@@ -2458,7 +2505,7 @@ void RenderUtilPrivate::UpdateRenderingEntities(
         const components::Light *,
         const components::Pose *_pose)->bool
       {
-        this->entityPoses[_entity] = _pose->Data();
+        updatePose(_entity, _pose->Data());
         return true;
       });
 }
@@ -2483,6 +2530,7 @@ void RenderUtilPrivate::RemoveRenderingEntities(
       [&](const Entity &_entity, const components::Model *)->bool
       {
         this->removeEntities[_entity] = _info.iterations;
+        this->lastPoses.erase(_entity);
         this->modelToLinkEntities.erase(_entity);
         this->modelToModelEntities.erase(_entity);
         this->matchLinksWithEntities.erase(_entity);
@@ -2493,6 +2541,7 @@ void RenderUtilPrivate::RemoveRenderingEntities(
       [&](const Entity &_entity, const components::Link *)->bool
       {
         this->removeEntities[_entity] = _info.iterations;
+        this->lastPoses.erase(_entity);
         this->linkToVisualEntities.erase(_entity);
         this->linkToCollisionEntities.erase(_entity);
 
@@ -2523,6 +2572,7 @@ void RenderUtilPrivate::RemoveRenderingEntities(
       [&](const Entity &_entity, const components::Visual *)->bool
       {
         this->removeEntities[_entity] = _info.iterations;
+        this->lastPoses.erase(_entity);
         return true;
       });
 
@@ -2531,6 +2581,7 @@ void RenderUtilPrivate::RemoveRenderingEntities(
       [&](const Entity &_entity, const components::Light *)->bool
       {
         this->removeEntities[_entity] = _info.iterations;
+        this->lastPoses.erase(_entity);
         auto visualIt = this->matchLightWithVisuals.find(_entity);
         if (visualIt != this->matchLightWithVisuals.end())
         {
