@@ -425,3 +425,33 @@ policy to `true`:
 ```
 
 By default, this policy is set to `false`.
+
+## Real time catch up
+
+With a real time factor, a step that ends after the next one was due loses
+that time: the next step is scheduled one update period after the late one
+ends. A world whose steps fit in real time on average, but with some long
+ones (a step that waits for a rendered frame, say), then runs below its real
+time factor.
+
+The `<real_time_catch_up>` policy, in seconds, keeps up to that much delay:
+the following steps run without sleeping until they are back on schedule.
+Delay above it is still dropped, so that a long stall doesn't make the
+simulation run fast for long afterwards.
+
+```xml
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="default">
+    <gz:policies>
+      <real_time_catch_up>0.1</real_time_catch_up>
+    </gz:policies>
+
+    <!-- plugins and models... -->
+  </world>
+</sdf>
+```
+
+By default, this policy is `0`: late steps lose their time. The value must be
+a finite, non-negative number of seconds; another is reported and ignored,
+and one above 10 s is capped at 10 s.

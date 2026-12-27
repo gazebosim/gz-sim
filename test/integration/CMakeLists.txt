@@ -4,6 +4,7 @@ set(tests
   ackermann_steering_system.cc
   actor.cc
   acoustic_comms.cc
+  advanced_lift_drag_system.cc
   air_pressure_system.cc
   air_speed_system.cc
   altimeter_system.cc
@@ -21,6 +22,7 @@ set(tests
   detachable_joint.cc
   diff_drive_system.cc
   drive_to_pose_controller_system.cc
+  dynamic_detachable_joint.cc
   each_new_removed.cc
   entity_erase.cc
   entity_system.cc
@@ -35,6 +37,7 @@ set(tests
   halt_motion.cc
   hydrodynamics.cc
   hydrodynamics_flags.cc
+  hydrodynamics_currents.cc
   imu_system.cc
   include_sim_hh.cc
   joint.cc
@@ -42,6 +45,7 @@ set(tests
   joint_position_controller_system.cc
   joint_state_publisher_system.cc
   joint_trajectory_controller_system.cc
+  kinematic_force_torque_system.cc
   kinematic_links.cc
   kinetic_energy_monitor_system.cc
   lift_drag_system.cc
@@ -76,6 +80,7 @@ set(tests
   play_pause.cc
   pose_publisher_system.cc
   projector.cc
+  real_time_catch_up.cc
   rf_comms.cc
   recreate_entities.cc
   reset.cc
@@ -92,6 +97,7 @@ set(tests
   timeline_publisher.cc
   touch_plugin.cc
   tracked_vehicle_system.cc
+  trajectory_follower_system.cc
   triggered_publisher.cc
   user_commands.cc
   velocity_control_system.cc
@@ -130,6 +136,7 @@ set(tests_needing_display
   optical_tactile_plugin.cc
   reset_sensors.cc
   rgbd_camera.cc
+  scene_manager.cc
   sensors_system.cc
   sensors_system_battery.cc
   sensors_system_update_rate.cc
@@ -280,6 +287,11 @@ endif()
 # The default timeout (240s) doesn't seem to be enough for this test.
 if(TARGET INTEGRATION_tracked_vehicle_system )
   set_tests_properties(INTEGRATION_tracked_vehicle_system PROPERTIES TIMEOUT 300)
+endif()
+
+# It measures wall clock time: other tests running at once slow it down.
+if(TARGET INTEGRATION_real_time_catch_up)
+  set_tests_properties(INTEGRATION_real_time_catch_up PROPERTIES RUN_SERIAL TRUE)
 endif()
 
 if(TARGET INTEGRATION_examples_build)

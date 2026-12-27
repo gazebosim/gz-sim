@@ -17,6 +17,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <thread>
+
 #include <gz/msgs/boolean.pb.h>
 #include <gz/msgs/empty.pb.h>
 #include <gz/msgs/entity_plugin_v.pb.h>
@@ -142,14 +145,32 @@ class EntitySystemTest : public InternalFixture<::testing::TestWithParam<int>>
 
     // run once for the system to be added
     server.Run(true, 1, false);
+    ASSERT_FALSE(poses.empty());
+    const double initialX = poses.back().Pos().X();
+
+    // Wait for transport discovery to connect pub to the newly added DiffDrive
+    for (int i = 0; i < 100 && !pub.HasConnections(); ++i)
+    {
+      std::this_thread::sleep_for(10ms);
+    }
+    ASSERT_TRUE(pub.HasConnections());
+
+    // Publish twist msg and step until DiffDrive receives and applies it
+    for (int i = 0; i < 100; ++i)
+    {
+      pub.Publish(msg);
+      server.Run(true, 10, false);
+      if (poses.back().Pos().X() > initialX + 1e-4)
+        break;
+      std::this_thread::sleep_for(10ms);
+    }
+    ASSERT_GT(poses.back().Pos().X(), initialX + 1e-4);
     poses.clear();
 
-    // publish twist msg and verify that the vehicle now moves forward
-    pub.Publish(msg);
+    // Verify that the vehicle continues moving forward on every step
     server.Run(true, 1000, false);
-    // Skip comparing poses[0], poses[1] due to issue with dartsim 6.19.1
-    // see https://github.com/gazebosim/gz-sim/issues/3697
-    for (unsigned int i = 2; i < poses.size(); ++i)
+    EXPECT_EQ(1000u, poses.size());
+    for (unsigned int i = 1; i < poses.size(); ++i)
     {
       EXPECT_GT(poses[i].Pos().X(), poses[i-1].Pos().X()) << "i=" << i;
     }

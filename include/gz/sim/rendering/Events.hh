@@ -32,7 +32,7 @@ namespace gz
     /// more information about events.
     namespace events
     {
-      /// \brief The render event is emitted when the the scene manager is
+      /// \brief The render event is emitted when the scene manager is
       /// updated with contents from the ECM. This event is emitted
       /// before the PreRender event on the server side in the rendering
       /// thread. It is also accessible on the GUI side.
@@ -102,6 +102,46 @@ namespace gz
       /// \endcode
       using ForceRender = gz::common::EventT<void(void),
           struct ForceRenderTag>;
+
+      /// \brief Like PreRender, but connecting to it doesn't make the Sensors
+      /// system render on every iteration.
+      ///
+      /// While anything is connected to the PreRender, Render or PostRender
+      /// events, the Sensors system renders a frame on every iteration,
+      /// because those callbacks may need to be called on every iteration. A
+      /// system that only needs the frames that it requests with ForceRender
+      /// connects to OnDemandPreRender, OnDemandRender and OnDemandPostRender
+      /// instead. They are emitted in the rendering thread in every frame
+      /// that is rendered, whoever asked for it, right after PreRender,
+      /// Render and PostRender.
+      ///
+      /// The Sensors system decides whether to render in its PostUpdate, so
+      /// request the frame with ForceRender in PreUpdate or Update. A request
+      /// made in PostUpdate may come after that decision, and is then served
+      /// in the next iteration. The frame may also start before the
+      /// requesting system's PostUpdate of the same iteration runs, so data
+      /// passed from PostUpdate to the rendering thread should carry the
+      /// simulation time of its iteration, to match it with the frame's
+      /// gz::rendering::Scene::Time() in the callbacks.
+      ///
+      /// For example:
+      /// \code
+      /// this->preRenderConn =
+      ///     _eventMgr.Connect<gz::sim::events::OnDemandPreRender>(
+      ///     std::bind(&MySystem::OnPreRender, this));
+      /// \endcode
+      using OnDemandPreRender = gz::common::EventT<void(void),
+          struct OnDemandPreRenderTag>;
+
+      /// \brief Like Render, but connecting to it doesn't make the Sensors
+      /// system render on every iteration. See OnDemandPreRender.
+      using OnDemandRender = gz::common::EventT<void(void),
+          struct OnDemandRenderTag>;
+
+      /// \brief Like PostRender, but connecting to it doesn't make the
+      /// Sensors system render on every iteration. See OnDemandPreRender.
+      using OnDemandPostRender = gz::common::EventT<void(void),
+          struct OnDemandPostRenderTag>;
       }
     }  // namespace events
   }  // namespace sim

@@ -22,6 +22,8 @@
 #include <vector>
 
 #include <QColorDialog>
+#include <QQmlContext>
+#include <QUrl>
 #include <gz/common/Console.hh>
 #include <gz/common/MeshManager.hh>
 #include <gz/common/Profiler.hh>

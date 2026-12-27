@@ -41,6 +41,7 @@
 #include <google/protobuf/arena.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <map>
@@ -117,7 +118,7 @@ class gz::sim::systems::SceneBroadcasterPrivate
   public: bool SceneInfoService(msgs::Scene &_res);
 
   /// \brief Callback for scene graph service.
-  /// \param[out] _res Response containing the the scene graph in DOT format.
+  /// \param[out] _res Response containing the scene graph in DOT format.
   /// \return True if successful.
   public: bool SceneGraphService(msgs::StringMsg &_res);
 
@@ -279,7 +280,9 @@ class gz::sim::systems::SceneBroadcasterPrivate
             std::ratio<1, 1000>>(1000/30.0)}};
 
   /// \brief Flag used to indicate if the state service was called.
-  public: bool stateServiceRequest{false};
+  /// Set by the transport threads under stateMutex, and read by PostUpdate
+  /// before it takes the mutex, so it is atomic.
+  public: std::atomic<bool> stateServiceRequest{false};
 
   /// \brief A list of async state requests
   public: std::unordered_set<std::string> stateRequests;

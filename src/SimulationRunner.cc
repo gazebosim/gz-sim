@@ -18,8 +18,11 @@
 #include "SimulationRunner.hh"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <ostream>
+#include <string>
 #include <unordered_set>
 #ifdef HAVE_PYBIND11
 #include <pybind11/pybind11.h>
@@ -232,6 +235,15 @@ SimulationRunner::SimulationRunner(const sdf::World &_world,
         this->parallelPostUpdates =
           policies->Get<bool>("parallel_postupdates",
           this->parallelPostUpdates).first;
+
+        // With a real time factor, a step that ends after the next one was
+        // due loses that time. <real_time_catch_up>, in seconds, is how much
+        // of it the following steps make up.
+        if (policies->HasElement("real_time_catch_up"))
+        {
+          this->SetRealTimeCatchUp(
+              policies->Get<std::string>("real_time_catch_up", "").first);
+        }
       }
     }
   }
@@ -382,6 +394,41 @@ SimulationRunner::SimulationRunner(const sdf::World &_world,
 
   gzmsg << "Serving world SDF generation service on [" << opts.NameSpace()
          << "/" << genWorldSdfService << "]" << std::endl;
+}
+
+//////////////////////////////////////////////////
+void SimulationRunner::SetRealTimeCatchUp(const std::string &_seconds)
+{
+  // The whole value must be a finite, non-negative number of seconds
+  const char *begin = _seconds.c_str();
+  char *end{nullptr};
+  const double seconds = std::strtod(begin, &end);
+  while (end && *end != '\0' && std::isspace(static_cast<unsigned char>(*end)))
+    ++end;
+  if (end == begin || !end || *end != '\0' || !std::isfinite(seconds) ||
+      seconds < 0.0)
+  {
+    gzerr << "<real_time_catch_up> must be a number of seconds, not ["
+          << _seconds << "]: the real time lost by late steps won't be "
+          << "made up." << std::endl;
+    return;
+  }
+  double limit = seconds;
+  if (limit > kMaxRealTimeCatchUp)
+  {
+    gzwarn << "<real_time_catch_up> of " << seconds << " s is more than "
+           << kMaxRealTimeCatchUp << " s; using " << kMaxRealTimeCatchUp
+           << " s." << std::endl;
+    limit = kMaxRealTimeCatchUp;
+  }
+  this->realTimeCatchUp =
+      std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+      std::chrono::duration<double>(limit));
+  if (this->realTimeCatchUp > std::chrono::steady_clock::duration::zero())
+  {
+    gzmsg << "Steps make up to " << limit << " s of the real time lost by "
+          << "late steps (<real_time_catch_up>)." << std::endl;
+  }
 }
 
 //////////////////////////////////////////////////
@@ -1070,9 +1117,19 @@ bool SimulationRunner::Run(const uint64_t _iterations)
       // Schedule the next update time.
       now = std::chrono::steady_clock::now();
       nextUpdateTime += this->updatePeriod;
-      if (nextUpdateTime < now)
+      if (this->realTimeCatchUp == std::chrono::steady_clock::duration::zero())
       {
-        nextUpdateTime = now + this->updatePeriod;
+        // A late step loses the time it ran past its slot.
+        if (nextUpdateTime < now)
+        {
+          nextUpdateTime = now + this->updatePeriod;
+        }
+      }
+      else if (nextUpdateTime < now - this->realTimeCatchUp)
+      {
+        // Keep at most realTimeCatchUp of delay. The next steps start as
+        // soon as the previous one ends until they are back on schedule.
+        nextUpdateTime = now - this->realTimeCatchUp;
       }
     }
     else

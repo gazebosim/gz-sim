@@ -26,6 +26,11 @@
 #include <gz/plugin/Register.hh>
 #include <gz/transport/Node.hh>
 
+#include <QEvent>
+#include <QKeyEvent>
+#include <QKeySequence>
+#include <QQuickWindow>
+
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/gui/GuiEvents.hh"
 
