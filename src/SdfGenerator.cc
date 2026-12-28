@@ -18,6 +18,7 @@
 #include "SdfGenerator.hh"
 
 #include <algorithm>
+#include <ctype.h>
 #include <map>
 #include <memory>
 #include <vector>
@@ -97,12 +98,8 @@ namespace sdf_generator
   /////////////////////////////////////////////////
   /// \brief Checks if a string is a number
   /// \param[in] _str The string to check
-  /// \return True if the string is not empty and only contains digits
-  static bool isNumber(const std::string &_str)
-  {
-    return !_str.empty() &&
-        _str.find_first_not_of("0123456789") == std::string::npos;
-  }
+  /// \return True if the string is a number
+  bool isNumber(const std::string &_str);
 
   /////////////////////////////////////////////////
   /// \brief Remove version number from Fuel URI
@@ -113,8 +110,10 @@ namespace sdf_generator
   {
     auto uriSplit = common::split(common::trimmed(_uri.Path().Str()), "/");
     // This assumes that model names cannot be purely numerical. They can start
-    // with a digit though, so check the whole segment.
-    if (!uriSplit.empty() && isNumber(uriSplit.back()))
+    // with a digit though, so check the whole segment. Empty segments are
+    // checked separately because isNumber returns true for them.
+    if (!uriSplit.empty() && !uriSplit.back().empty() &&
+        isNumber(uriSplit.back()))
     {
       uriSplit.pop_back();
       common::URIPath newPath;
@@ -957,6 +956,18 @@ namespace sdf_generator
     }
 
     return updateJointNameAndPose();
+  }
+
+  /////////////////////////////////////////////////
+  /// \brief Checks if a string is a number
+  /// \param[in] _str The string to check
+  /// \return True if the string is a number
+  bool isNumber(const std::string &_str)
+  {
+    for (const char &c : _str)
+      if (!std::isdigit(c)) return false;
+
+    return true;
   }
 
   /////////////////////////////////////////////////
