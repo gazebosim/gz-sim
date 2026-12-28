@@ -956,6 +956,100 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogControl))
 }
 
 /////////////////////////////////////////////////
+// See https://github.com/gazebosim/gz-sim/issues/4483
+TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(PlaybackUnparsableState))
+{
+  const auto logPath = common::joinPaths(PROJECT_SOURCE_PATH, "test", "media",
+      "rolling_shapes_log");
+
+  // Create temp directory to store a damaged copy of the log
+  this->CreateLogsDir();
+  const auto damagedLogPath = common::joinPaths(this->logsDir,
+      "test_logs_damaged");
+  common::createDirectories(damagedLogPath);
+
+  // Not a valid protobuf message: the tag has wire type 7
+  const std::string badData("\xff\xff\xff\xff\x0f");
+
+  // Copy the log. The 100th state message is replaced with data that can't be
+  // parsed, and an unparsable message of the legacy state type is added next
+  // to the 200th. Playback takes its initial state from the first state
+  // message, so that one is left alone.
+  {
+    transport::log::Log log;
+    ASSERT_TRUE(log.Open(common::joinPaths(logPath, "state.tlog")));
+
+    transport::log::Log damagedLog;
+    ASSERT_TRUE(damagedLog.Open(
+        common::joinPaths(damagedLogPath, "state.tlog"), std::ios_base::out));
+
+    int stateCount{0};
+    auto batch = log.QueryMessages();
+    for (auto iter = batch.begin(); iter != batch.end(); ++iter)
+    {
+      std::string data = iter->Data();
+      if (iter->Type() == "gz.msgs.SerializedStateMap")
+      {
+        ++stateCount;
+        if (stateCount == 100)
+        {
+          data = badData;
+        }
+        else if (stateCount == 200)
+        {
+          ASSERT_TRUE(damagedLog.InsertMessage(iter->TimeReceived(),
+              iter->Topic(), "gz.msgs.SerializedState", badData.data(),
+              badData.size()));
+        }
+      }
+      ASSERT_TRUE(damagedLog.InsertMessage(iter->TimeReceived(),
+          iter->Topic(), iter->Type(), data.data(), data.size()));
+    }
+    ASSERT_GT(stateCount, 300);
+  }
+
+  // Play back a log for a number of iterations and return the pose that the
+  // sphere ends up with
+  auto playSpherePose = [](const std::string &_path, uint64_t _iterations)
+      -> std::optional<math::Pose3d>
+  {
+    ServerConfig config;
+    config.SetLogPlaybackPath(_path);
+
+    Server server(config);
+    server.Run(true, _iterations, false);
+    EXPECT_EQ(_iterations, *server.IterationCount());
+
+    auto ecm = server.EcmScope();
+    if (!ecm.Valid())
+      return std::nullopt;
+    auto sphere = ecm->EntityByComponents(components::Name("sphere"));
+    if (kNullEntity == sphere)
+      return std::nullopt;
+    auto poseComp = ecm->Component<components::Pose>(sphere);
+    if (nullptr == poseComp)
+      return std::nullopt;
+    return poseComp->Data();
+  };
+
+  // Both unparsable messages are read within this number of iterations
+  const uint64_t iterations{300};
+
+  auto expectedPose = playSpherePose(logPath, iterations);
+  ASSERT_TRUE(expectedPose.has_value());
+  // The sphere has moved by then
+  EXPECT_NE(math::Pose3d(0, 1.5, 0.5, 0, 0, 0), *expectedPose);
+
+  // Playback used to never return from the update that read an unparsable
+  // message. It should skip the message and carry on with the ones after it.
+  auto pose = playSpherePose(damagedLogPath, iterations);
+  ASSERT_TRUE(pose.has_value());
+  EXPECT_EQ(*expectedPose, *pose);
+
+  this->RemoveLogsDir();
+}
+
+/////////////////////////////////////////////////
 TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogOverwrite))
 {
   // Create temp directory to store log
