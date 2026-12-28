@@ -54,13 +54,15 @@ class TestActor(unittest.TestCase):
             # Trajectory Pose Test
             if self.pre_iterations == 0:
                 self.assertEqual(None, actor.trajectory_pose(_ecm))
+            # World Pose Test
+            # On the first pre-update before setting a trajectory pose, the
+            # entity has no WorldPose or TrajectoryPose component yet.
+            if self.pre_iterations == 1:
+                self.assertEqual(None, actor.world_pose(_ecm))
             actor.set_trajectory_pose(_ecm, Pose3d(2, 2, 0, 0, 0, 0))
             self.assertEqual(Pose3d(2, 2, 0, 0, 0, 0),
                              actor.trajectory_pose(_ecm))
-            # World Pose Test
-            # The entity doesn't have a components::WorldPose component,
-            # therefore, it will return None.
-            self.assertEqual(None, actor.world_pose(_ecm))
+            self.assertEqual(Pose3d(3, 3, 0, 0, 0, 0), actor.world_pose(_ecm))
             # Animation Name Test
             if self.pre_iterations == 0:
                 self.assertEqual(None, actor.animation_name(_ecm))
