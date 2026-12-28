@@ -101,6 +101,15 @@ namespace systems
   /// - `<min_jerk Minimum>`: jerk [m/s^3], usually <= 0.
   /// - `<max_jerk Maximum>`: jerk [m/s^3], usually >= 0.
   ///
+  /// - `<max_command_age>`: Maximum age, in seconds of simulation time, of the
+  /// last velocity command, counted from the first unpaused step after it
+  /// arrives. Once exceeded, the target linear and angular velocities are set
+  /// to zero before the speed limiters, so the vehicle decelerates within its
+  /// configured limits (or stops at once if none are set) and the wheels steer
+  /// back to straight. This element is optional; if omitted or set to a
+  /// value <= 0, commands do not time out. It is ignored when steering_only is
+  /// true.
+  ///
   /// - `<topic>`: Custom topic that this system will subscribe to in order to
   /// receive command messages. This element is optional, and the
   /// default value is `/model/{name_of_model}/cmd_vel` or when steering_only
