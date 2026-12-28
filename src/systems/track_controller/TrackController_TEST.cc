@@ -19,6 +19,16 @@
 
 #include <gtest/gtest.h>
 
+#include <gz/msgs/double.pb.h>
+#include <gz/msgs/odometry.pb.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
+#include <string>
+
+#include <gz/transport/Node.hh>
 #include <sdf/Plugin.hh>
 
 #include "gz/sim/EntityComponentManager.hh"
@@ -174,4 +184,107 @@ TEST(TrackControllerTest, TopicNamesWithoutNs)
   expectedTopicNames.odomTopic =
     "/model/track_controller/link/test_track/odometry";
   TestTopicNames(sdfString, expectedTopicNames);
+}
+
+// The acceleration limit has to hold across a pause.
+// See https://github.com/gazebosim/gz-sim/issues/4458
+TEST(TrackControllerTest, AccelerationLimitAfterPause)
+{
+  using namespace std::chrono_literals;
+
+  const std::string sdfString = R"(
+    <sdf version='1.10'>
+      <world name='track_controller_test_world'>
+        <model name='track_controller'>
+          <link name='test_track'/>
+          <plugin name='gz::sim::systems::TrackController'
+                  filename='gz-sim-track-controller-system'>
+            <link>test_track</link>
+            <velocity_topic>/pause_test/cmd_vel</velocity_topic>
+            <odometry_topic>/pause_test/odometry</odometry_topic>
+            <odometry_publish_frequency>1000</odometry_publish_frequency>
+            <min_acceleration>-0.5</min_acceleration>
+            <max_acceleration>0.5</max_acceleration>
+          </plugin>
+        </model>
+      </world>
+    </sdf>)";
+
+  EntityComponentManager ecm;
+  EventManager eventMgr;
+  Entity modelEntity;
+  sdf::Plugin pluginSdf;
+  LoadModelContext(sdfString, ecm, eventMgr, modelEntity, pluginSdf);
+
+  TrackController plugin;
+  plugin.Configure(modelEntity, pluginSdf.Element(), ecm, eventMgr);
+
+  std::mutex mutex;
+  std::condition_variable cv;
+  int odomCount{0};
+  double odomVelocity{0.0};
+
+  transport::Node node;
+  std::function<void(const msgs::Odometry &)> odomCb =
+    [&](const msgs::Odometry &_msg)
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      odomVelocity = _msg.twist().linear().x();
+      ++odomCount;
+      cv.notify_all();
+    };
+  ASSERT_TRUE(node.Subscribe("/pause_test/odometry", odomCb));
+  auto pub = node.Advertise<msgs::Double>("/pause_test/cmd_vel");
+
+  UpdateInfo info;
+
+  // Run one unpaused step and get the velocity reported for it
+  int expectedCount{0};
+  auto step = [&](double &_velocity)
+  {
+    info.paused = false;
+    info.dt = 1ms;
+    info.simTime += info.dt;
+    ++info.iterations;
+    plugin.PreUpdate(info, ecm);
+    plugin.PostUpdate(info, ecm);
+
+    ++expectedCount;
+    std::unique_lock<std::mutex> lock(mutex);
+    ASSERT_TRUE(cv.wait_for(lock, 5s,
+      [&]{return odomCount == expectedCount;}));
+    _velocity = odomVelocity;
+  };
+
+  msgs::Double cmd;
+  cmd.set_data(2.0);
+  ASSERT_TRUE(pub.Publish(cmd));
+
+  // Step until the command has been received and the track is speeding up
+  double velocity{0.0};
+  for (int i = 0; i < 5000 && velocity <= 0.0; ++i)
+  {
+    ASSERT_NO_FATAL_FAILURE(step(velocity));
+  }
+  ASSERT_GT(velocity, 0.0);
+  ASSERT_LT(velocity, 2.0);
+
+  // Pause for a few iterations while the track is still speeding up
+  info.paused = true;
+  info.dt = 0ms;
+  for (int i = 0; i < 10; ++i)
+  {
+    ++info.iterations;
+    plugin.PreUpdate(info, ecm);
+    plugin.PostUpdate(info, ecm);
+  }
+
+  // The ramp has to continue from the velocity it had before the pause
+  const double maxChange = 0.5 * 0.001;
+  for (int i = 0; i < 10; ++i)
+  {
+    const double previous = velocity;
+    ASSERT_NO_FATAL_FAILURE(step(velocity));
+    EXPECT_NEAR(previous + maxChange, velocity, 1e-9);
+  }
 }

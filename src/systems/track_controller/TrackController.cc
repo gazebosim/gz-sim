@@ -474,6 +474,11 @@ void TrackController::PreUpdate(
     this->dataPtr->collisionsWorldPose[collisionEntity] =
       worldPose(collisionEntity, _ecm);
 
+  // Do not update the velocity while paused. dt is zero, so the limiter would
+  // pass the raw command through and store it in the velocity history.
+  if (_info.paused)
+    return;
+
   std::chrono::steady_clock::duration lastCommandTimeCopy;
   {
     std::lock_guard<std::mutex> lock(this->dataPtr->cmdMutex);
