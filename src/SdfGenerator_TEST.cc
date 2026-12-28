@@ -707,6 +707,67 @@ TEST_F(ElementUpdateFixture, WorldWithModelsIncludedWithInvalidUris)
 }
 
 /////////////////////////////////////////////////
+/// Test that a model name starting with a digit isn't mistaken for a version
+TEST_F(ElementUpdateFixture, WorldWithModelIncludedWithDigitsInFuelUri)
+{
+  const std::string worldSdf = R"(
+<?xml version="1.0" ?>
+<sdf version="1.7">
+  <world name="digits_in_uri">
+    <include>
+      <uri>file://)" + common::testing::TestFile("worlds", "models", "sphere") +
+      R"(</uri>
+    </include>
+  </world>
+</sdf>
+  )";
+
+  this->LoadWorldString(worldSdf);
+  Entity worldEntity = this->ecm.EntityByComponents(components::World());
+
+  // Pretend that the local model came from Fuel so that the test doesn't need
+  // to download anything.
+  ASSERT_EQ(1u, this->world->ModelCount());
+  const std::string modelDir = common::parentPath(
+      this->world->ModelByIndex(0)->Element()->FilePath());
+  std::string &includeUri = this->includeUriMap[modelDir];
+
+  const std::string prefix =
+      "https://fuel.gazebosim.org/1.0/openroboticstest/models/";
+
+  // Pairs of model name and version
+  const std::vector<std::pair<std::string, std::string>> models = {
+      {"55gal_Drum", ""},
+      {"55gal_Drum", "/2"},
+      {"3D_Dollhouse_Sofa", ""},
+      {"16-Bit Thermal Camera", ""},
+      // The number is too large for an integer type
+      {"99999999999999999999_Box", ""},
+      {"99999999999999999999_Box", "/2"},
+  };
+
+  for (const auto &[name, version] : models)
+  {
+    includeUri = prefix + name + version;
+    SCOPED_TRACE(includeUri);
+
+    auto elem = std::make_shared<sdf::Element>();
+    sdf::initFile("world.sdf", elem);
+    EXPECT_NO_THROW(sdf_generator::updateWorldElement(elem, this->ecm,
+        worldEntity, this->includeUriMap, this->sdfGenConfig));
+
+    // The version is removed by default, but the name has to be kept
+    if (!elem->HasElement("include"))
+    {
+      ADD_FAILURE() << "Missing <include>";
+      continue;
+    }
+    EXPECT_EQ(prefix + name,
+              elem->GetElement("include")->Get<std::string>("uri"));
+  }
+}
+
+/////////////////////////////////////////////////
 TEST_F(ElementUpdateFixture, WorldWithModelsIncludedWithNonFuelUris)
 {
   const auto sdfSourceFilePath = common::testing::TestFile("worlds", "models",

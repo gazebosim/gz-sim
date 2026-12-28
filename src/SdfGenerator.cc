@@ -18,7 +18,6 @@
 #include "SdfGenerator.hh"
 
 #include <algorithm>
-#include <ctype.h>
 #include <map>
 #include <memory>
 #include <vector>
@@ -96,6 +95,16 @@ namespace sdf_generator
   }
 
   /////////////////////////////////////////////////
+  /// \brief Checks if a string is a number
+  /// \param[in] _str The string to check
+  /// \return True if the string is not empty and only contains digits
+  static bool isNumber(const std::string &_str)
+  {
+    return !_str.empty() &&
+        _str.find_first_not_of("0123456789") == std::string::npos;
+  }
+
+  /////////////////////////////////////////////////
   /// \brief Remove version number from Fuel URI
   /// \param[in, out] _uri The URI from which the version number is removed.
   /// This is assumed to be a Fuel URI where, if there is a version number, it's
@@ -103,26 +112,17 @@ namespace sdf_generator
   static void removeVersionFromUri(common::URI &_uri)
   {
     auto uriSplit = common::split(common::trimmed(_uri.Path().Str()), "/");
-    if (uriSplit.size() > 0)
+    // This assumes that model names cannot be purely numerical. They can start
+    // with a digit though, so check the whole segment.
+    if (!uriSplit.empty() && isNumber(uriSplit.back()))
     {
-      try
+      uriSplit.pop_back();
+      common::URIPath newPath;
+      for (const auto &segment : uriSplit)
       {
-        // This assumes that model names cannot be purely numerical.
-        auto version = std::stol(uriSplit.back());
-        // We can ignore the returned value since an exception will be thrown if
-        // the conversion failed.
-        static_cast<void>(version);
-        uriSplit.pop_back();
-        common::URIPath newPath;
-        for (const auto &segment : uriSplit)
-        {
-          newPath /= segment;
-        }
-        _uri.Path() = newPath;
+        newPath /= segment;
       }
-      catch(const std::invalid_argument &)
-      {
-      }
+      _uri.Path() = newPath;
     }
   }
 
@@ -957,18 +957,6 @@ namespace sdf_generator
     }
 
     return updateJointNameAndPose();
-  }
-
-  /////////////////////////////////////////////////
-  /// \brief Checks if a string is a number
-  /// \param[in] _str The string to check
-  /// \return True if the string is a number
-  bool isNumber(const std::string &_str)
-  {
-    for (const char &c : _str)
-      if (!std::isdigit(c)) return false;
-
-    return true;
   }
 
   /////////////////////////////////////////////////
