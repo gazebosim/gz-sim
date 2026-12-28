@@ -419,6 +419,30 @@ void WheelSlipPrivate::Update(EntityComponentManager &_ecm)
           wheelSlipCmdParams.slip_compliance_lateral();
         params.slipComplianceLongitudinal =
           wheelSlipCmdParams.slip_compliance_longitudinal();
+
+        // Keep the parameters in sync, or UpdateParams() restores old values
+        auto namesIt = this->mapLinkParamNames.find(linkSurface.first);
+        if (this->registry && namesIt != this->mapLinkParamNames.end())
+        {
+          auto setParam = [&](const std::string &_key, double _data)
+          {
+            auto it = namesIt->second.find(_key);
+            if (it == namesIt->second.end())
+              return;
+            gz::msgs::Double value;
+            value.set_data(_data);
+            auto result = this->registry->SetParameter(it->second, value);
+            if (!result)
+            {
+              gzerr << "Failed to set parameter [" << it->second << "] :"
+                    << result << std::endl;
+            }
+          };
+          setParam(std::string(kSlipComplianceLateralParamName),
+              params.slipComplianceLateral);
+          setParam(std::string(kSlipComplianceLongitudinalParamName),
+              params.slipComplianceLongitudinal);
+        }
       }
       _ecm.RemoveComponent<components::WheelSlipCmd>(linkSurface.first);
     }

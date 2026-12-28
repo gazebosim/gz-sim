@@ -17,12 +17,16 @@
 
 #include <gtest/gtest.h>
 
+#include <gz/msgs/boolean.pb.h>
+#include <gz/msgs/double.pb.h>
 #include <gz/msgs/entity_factory.pb.h>
+#include <gz/msgs/wheel_slip_parameters_cmd.pb.h>
 
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/transport/Node.hh>
+#include <gz/transport/parameters/Client.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
 #include <sdf/Sphere.hh>
@@ -44,6 +48,7 @@
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/SlipComplianceCmd.hh"
 #include "gz/sim/components/World.hh"
+#include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/Server.hh"
 #include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
@@ -582,4 +587,93 @@ TEST_F(WheelSlipTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(TricyclesUphill))
   EXPECT_NEAR(noSlipLinearSpeed - worldVelTrisphere1->Data()[0],
       noSlipLinearSpeed * forceRatio, 5e-3);
 #endif
+}
+
+/////////////////////////////////////////////////
+TEST_F(WheelSlipTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ServiceUpdatesSlipCompliance))
+{
+  ServerConfig serverConfig;
+  const auto sdfFile = common::joinPaths(std::string(PROJECT_SOURCE_PATH),
+      "examples", "worlds", "trisphere_cycle_wheel_slip.sdf");
+  serverConfig.SetSdfFile(sdfFile);
+
+  Server server(serverConfig);
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+
+  // Enable WorldLinearVelocity on trisphere_cycle0's frame link.
+  Entity frameEntity = kNullEntity;
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    Entity model = ecm->EntityByComponents(
+        components::Model(), components::Name("trisphere_cycle0"));
+    ASSERT_NE(kNullEntity, model);
+    frameEntity = ecm->EntityByComponents(
+        components::ParentEntity(model),
+        components::Name("frame"),
+        components::Link());
+    ASSERT_NE(kNullEntity, frameEntity);
+    if (!ecm->Component<components::WorldLinearVelocity>(frameEntity))
+    {
+      ecm->CreateComponent(frameEntity, components::WorldLinearVelocity());
+    }
+  }
+
+  // Run 1s so trisphere_cycle0 reaches steady speed and WheelSlip registers
+  // its parameters.
+  server.Run(true, 1000, false);
+
+  double speedBefore = 0.0;
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto velComp = ecm->Component<components::WorldLinearVelocity>(frameEntity);
+    ASSERT_NE(nullptr, velComp);
+    speedBefore = velComp->Data().X();
+  }
+  EXPECT_NEAR(0.30, speedBefore, 0.02);
+
+  transport::Node node;
+  msgs::WheelSlipParametersCmd req;
+  req.mutable_entity()->set_name("trisphere_cycle0");
+  req.mutable_entity()->set_type(msgs::Entity::MODEL);
+  req.set_slip_compliance_lateral(2.0);
+  req.set_slip_compliance_longitudinal(2.0);
+
+  msgs::Boolean rep;
+  bool result = false;
+  bool executed = node.Request(
+      "/world/wheel_slip/wheel_slip", req, 3000, rep, result);
+  ASSERT_TRUE(executed);
+  ASSERT_TRUE(result);
+  ASSERT_TRUE(rep.data());
+
+  // Run 2s so Update() and UpdateParams() execute repeatedly and speed settles.
+  server.Run(true, 2000, false);
+
+  transport::parameters::ParametersClient client("world/wheel_slip");
+  const std::string prefix =
+      "WheelSlip.wheel_slip.trisphere_cycle0.wheel_front.";
+
+  msgs::Double latParam;
+  EXPECT_TRUE(client.Parameter(prefix + "slip_compliance_lateral", latParam));
+  EXPECT_NEAR(2.0, latParam.data(), 1e-6);
+
+  msgs::Double lonParam;
+  EXPECT_TRUE(
+      client.Parameter(prefix + "slip_compliance_longitudinal", lonParam));
+  EXPECT_NEAR(2.0, lonParam.data(), 1e-6);
+
+  double speedAfter = 0.0;
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    auto velComp = ecm->Component<components::WorldLinearVelocity>(frameEntity);
+    ASSERT_NE(nullptr, velComp);
+    speedAfter = velComp->Data().X();
+  }
+  EXPECT_NEAR(0.028, speedAfter, 0.01);
+  EXPECT_LT(speedAfter, speedBefore * 0.5);
 }
