@@ -79,10 +79,10 @@ TEST(DopplerVelocityLogSystemTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="dvl_sensor_test_world">
       <model name="dvl_sensor_model" namespace="ns">
-        <link name="link">
-          <sensor name="dvl_sensor" type="custom" gz:type="dvl">
+        <link name="test_link">
+          <sensor name="test_dvl_sensor" type="custom" gz:type="dvl">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </link>
@@ -97,10 +97,10 @@ TEST(DopplerVelocityLogSystemTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="dvl_sensor_test_world">
       <model name="dvl_sensor_model" namespace="ns">
-        <link name="link">
-          <sensor name="dvl_sensor" type="custom" gz:type="dvl">
+        <link name="test_link">
+          <sensor name="test_dvl_sensor" type="custom" gz:type="dvl">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -115,10 +115,10 @@ TEST(DopplerVelocityLogSystemTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="dvl_sensor_test_world">
       <model name="dvl_sensor_model" namespace="ns">
-        <link name="link">
-          <sensor name="dvl_sensor" type="custom" gz:type="dvl">
+        <link name="test_link">
+          <sensor name="test_dvl_sensor" type="custom" gz:type="dvl">
           </sensor>
         </link>
       </model>
@@ -132,10 +132,10 @@ TEST(DopplerVelocityLogSystemTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="dvl_sensor_test_world">
       <model name="dvl_sensor_model">
-        <link name="link">
-          <sensor name="dvl_sensor" type="custom" gz:type="dvl">
+        <link name="test_link">
+          <sensor name="test_dvl_sensor" type="custom" gz:type="dvl">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -147,10 +147,10 @@ TEST(DopplerVelocityLogSystemTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="dvl_sensor_test_world">
       <model name="dvl_sensor_model">
-        <link name="link">
-          <sensor name="dvl_sensor" type="custom" gz:type="dvl">
+        <link name="test_link">
+          <sensor name="test_dvl_sensor" type="custom" gz:type="dvl">
           </sensor>
         </link>
       </model>
@@ -158,5 +158,6 @@ TEST(DopplerVelocityLogSystemTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "model/dvl_sensor_model/link/link/sensor/dvl_sensor/dvl/velocity");
+    "model/dvl_sensor_model/link/test_link/"
+    "sensor/test_dvl_sensor/dvl/velocity");
 }

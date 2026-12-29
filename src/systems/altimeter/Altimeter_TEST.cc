@@ -70,10 +70,10 @@ TEST(AltimeterTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="altimeter_test_world">
       <model name="altimeter_model" namespace="ns">
-        <link name="link">
-          <sensor name="altimeter" type="altimeter">
+        <link name="test_link">
+          <sensor name="test_altimeter" type="altimeter">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </link>
@@ -88,10 +88,10 @@ TEST(AltimeterTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="altimeter_test_world">
       <model name="altimeter_model" namespace="ns">
-        <link name="link">
-          <sensor name="altimeter" type="altimeter">
+        <link name="test_link">
+          <sensor name="test_altimeter" type="altimeter">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -106,10 +106,10 @@ TEST(AltimeterTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="altimeter_test_world">
       <model name="altimeter_model" namespace="ns">
-        <link name="link">
-          <sensor name="altimeter" type="altimeter">
+        <link name="test_link">
+          <sensor name="test_altimeter" type="altimeter">
           </sensor>
         </link>
       </model>
@@ -123,10 +123,10 @@ TEST(AltimeterTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="altimeter_test_world">
       <model name="altimeter_model">
-        <link name="link">
-          <sensor name="altimeter" type="altimeter">
+        <link name="test_link">
+          <sensor name="test_altimeter" type="altimeter">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -138,10 +138,10 @@ TEST(AltimeterTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="altimeter_test_world">
       <model name="altimeter_model">
-        <link name="link">
-          <sensor name="altimeter" type="altimeter">
+        <link name="test_link">
+          <sensor name="test_altimeter" type="altimeter">
           </sensor>
         </link>
       </model>
@@ -149,5 +149,5 @@ TEST(AltimeterTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "model/altimeter_model/link/link/sensor/altimeter/altimeter");
+    "model/altimeter_model/link/test_link/sensor/test_altimeter/altimeter");
 }

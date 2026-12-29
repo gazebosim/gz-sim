@@ -17,6 +17,7 @@
 
 #include <gtest/gtest.h>
 
+#include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QStandardItemModel>

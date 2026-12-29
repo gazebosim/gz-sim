@@ -15,6 +15,14 @@
  *
 */
 
+#include <QModelIndex>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QStandardItem>
+#include <QStandardItemModel>
+#include <QUrl>
+
 #include "EntityTree.hh"
 
 #include <algorithm>

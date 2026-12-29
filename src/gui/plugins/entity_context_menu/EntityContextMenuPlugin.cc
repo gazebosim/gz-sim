@@ -21,6 +21,7 @@
 #include <utility>
 
 #include <QQmlEngine>
+#include <QQuickItem>
 
 #include <gz/common/Console.hh>
 

@@ -70,10 +70,10 @@ TEST(AirPressureTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_pressure_test_world">
       <model name="air_pressure_model" namespace="ns">
-        <link name="link">
-          <sensor name="air_pressure" type="air_pressure">
+        <link name="test_link">
+          <sensor name="test_air_pressure" type="air_pressure">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </link>
@@ -88,10 +88,10 @@ TEST(AirPressureTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_pressure_test_world">
       <model name="air_pressure_model" namespace="ns">
-        <link name="link">
-          <sensor name="air_pressure" type="air_pressure">
+        <link name="test_link">
+          <sensor name="test_air_pressure" type="air_pressure">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -106,10 +106,10 @@ TEST(AirPressureTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_pressure_test_world">
       <model name="air_pressure_model" namespace="ns">
-        <link name="link">
-          <sensor name="air_pressure" type="air_pressure">
+        <link name="test_link">
+          <sensor name="test_air_pressure" type="air_pressure">
           </sensor>
         </link>
       </model>
@@ -123,10 +123,10 @@ TEST(AirPressureTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_pressure_test_world">
       <model name="air_pressure_model">
-        <link name="link">
-          <sensor name="air_pressure" type="air_pressure">
+        <link name="test_link">
+          <sensor name="test_air_pressure" type="air_pressure">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -138,10 +138,10 @@ TEST(AirPressureTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="air_pressure_test_world">
       <model name="air_pressure_model">
-        <link name="link">
-          <sensor name="air_pressure" type="air_pressure">
+        <link name="test_link">
+          <sensor name="test_air_pressure" type="air_pressure">
           </sensor>
         </link>
       </model>
@@ -149,5 +149,6 @@ TEST(AirPressureTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "model/air_pressure_model/link/link/sensor/air_pressure/air_pressure");
+    "model/air_pressure_model/link/test_link/"
+    "sensor/test_air_pressure/air_pressure");
 }

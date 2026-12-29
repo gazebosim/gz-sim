@@ -136,6 +136,7 @@ Rectangle {
     currentFolder: StandardPaths.writableLocation(StandardPaths.HomeLocation)
     fileMode: FileDialog.SaveFile
     nameFilters: [ "SDF files (*.sdf)" ]
+    defaultSuffix: "sdf"
     onAccepted: {
       saveWorldFileText.text = selectedFile;
     }

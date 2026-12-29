@@ -152,21 +152,25 @@ void ServerPrivate::Stop()
 }
 
 /////////////////////////////////////////////////
-bool ServerPrivate::Run(const uint64_t _iterations,
-    std::optional<std::condition_variable *> _cond)
+bool ServerPrivate::Run(const uint64_t _iterations)
 {
-  // Return early if we've received a signal right before.
-  // The ServerPrivate signal handler would set `running=false`,
-  // but we immediately would set it to true here, which will essentially ignore
-  // the signal. Since we can't reliably use the `running` variable, we return
-  // if `signalReceived` is true
+  struct RunGuard
+  {
+    ServerPrivate *self;
+    ~RunGuard()
+    {
+      // See comments in ServerPrivate::Stop() for why we lock runMutex here.
+      std::lock_guard<std::mutex> lock(this->self->runMutex);
+      this->self->running = false;
+    }
+  } runGuard{this};
+
   if (this->signalReceived)
     return false;
-  this->runMutex.lock();
-  this->running = true;
-  if (_cond)
-    _cond.value()->notify_all();
-  this->runMutex.unlock();
+
+  // Stop() was called before the run could start.
+  if (!this->running)
+    return true;
 
   bool result = true;
 
@@ -223,9 +227,6 @@ bool ServerPrivate::Run(const uint64_t _iterations,
     result = this->workerPool->WaitForResults();
   }
 
-  // See comments ServerPrivate::Stop() for why we lock this mutex here.
-  std::lock_guard<std::mutex> lock(this->runMutex);
-  this->running = false;
   return result;
 }
 

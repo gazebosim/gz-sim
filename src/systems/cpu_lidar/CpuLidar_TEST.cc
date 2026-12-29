@@ -70,10 +70,10 @@ TEST(CpuLidarTest, AbsoluteTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="cpu_lidar_test_world">
       <model name="cpu_lidar_model" namespace="ns">
-        <link name="link">
-          <sensor name="cpu_lidar" type="lidar">
+        <link name="test_link">
+          <sensor name="test_cpu_lidar" type="lidar">
             <topic>/test_sensor_topic</topic>
           </sensor>
         </link>
@@ -88,10 +88,10 @@ TEST(CpuLidarTest, RelativeTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="cpu_lidar_test_world">
       <model name="cpu_lidar_model" namespace="ns">
-        <link name="link">
-          <sensor name="cpu_lidar" type="lidar">
+        <link name="test_link">
+          <sensor name="test_cpu_lidar" type="lidar">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -106,10 +106,10 @@ TEST(CpuLidarTest, DefaultTopicName)
 {
   const std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="cpu_lidar_test_world">
       <model name="cpu_lidar_model" namespace="ns">
-        <link name="link">
-          <sensor name="cpu_lidar" type="lidar">
+        <link name="test_link">
+          <sensor name="test_cpu_lidar" type="lidar">
           </sensor>
         </link>
       </model>
@@ -123,10 +123,10 @@ TEST(CpuLidarTest, TopicNamesWithoutNs)
 {
   std::string sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="cpu_lidar_test_world">
       <model name="cpu_lidar_model">
-        <link name="link">
-          <sensor name="cpu_lidar" type="lidar">
+        <link name="test_link">
+          <sensor name="test_cpu_lidar" type="lidar">
             <topic>test_sensor_topic</topic>
           </sensor>
         </link>
@@ -138,10 +138,10 @@ TEST(CpuLidarTest, TopicNamesWithoutNs)
 
   sdfString = R"(
   <sdf version="1.10">
-    <world name="default">
+    <world name="cpu_lidar_test_world">
       <model name="cpu_lidar_model">
-        <link name="link">
-          <sensor name="cpu_lidar" type="lidar">
+        <link name="test_link">
+          <sensor name="test_cpu_lidar" type="lidar">
           </sensor>
         </link>
       </model>
@@ -149,5 +149,6 @@ TEST(CpuLidarTest, TopicNamesWithoutNs)
   </sdf>)";
 
   TestTopicName(sdfString,
-    "world/default/model/cpu_lidar_model/link/link/sensor/cpu_lidar/lidar");
+    "world/cpu_lidar_test_world/model/cpu_lidar_model/"
+    "link/test_link/sensor/test_cpu_lidar/lidar");
 }
