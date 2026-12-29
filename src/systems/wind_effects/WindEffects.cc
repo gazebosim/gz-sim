@@ -325,6 +325,10 @@ class gz::sim::systems::WindEffectsPrivate
   /// This is set by a transport message.
   public: msgs::Wind currentWindInfo;
 
+  /// \brief True until the first PreUpdate. A world reset recreates this system
+  /// without marking the existing links as new, so they are all checked once.
+  public: bool firstUpdate{true};
+
   /// \brief Wind information publisher
   private: transport::Node::Publisher windPub;
 };
@@ -743,9 +747,8 @@ void WindEffects::PreUpdate(const UpdateInfo &_info,
   if (!this->dataPtr->validConfig)
     return;
 
-  _ecm.EachNew<components::Link, components::WindMode>(
-      [&](const Entity &_entity, components::Link *,
-          components::WindMode *_windMode) -> bool
+  auto enableVelocityChecks = [&_ecm](const Entity &_entity,
+      const components::Link *, const components::WindMode *_windMode) -> bool
   {
     if (_windMode->Data())
     {
@@ -753,7 +756,12 @@ void WindEffects::PreUpdate(const UpdateInfo &_info,
       link.EnableVelocityChecks(_ecm, true);
     }
     return true;
-  });
+  };
+
+  if (std::exchange(this->dataPtr->firstUpdate, false))
+    _ecm.Each<components::Link, components::WindMode>(enableVelocityChecks);
+  else
+    _ecm.EachNew<components::Link, components::WindMode>(enableVelocityChecks);
 
   if (_info.paused)
     return;

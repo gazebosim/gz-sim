@@ -422,3 +422,46 @@ TEST_F(WindEffectsTest,
   this->server->Run(true, 10, false);
   ASSERT_FALSE(linkVelocityComponent.values.empty());
 }
+
+/////////////////////////////////////////////////
+/// Test that the wind pushes a link after a world reset like it did before it.
+// See https://github.com/gazebosim/gz-sim/issues/4504
+TEST_F(WindEffectsTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(WindForceAfterReset))
+{
+  using namespace std::chrono_literals;
+
+  this->StartServer("/test/worlds/wind_effects.sdf");
+  this->server->SetUpdatePeriod(0ns);
+
+  // Don't let the recorder create the component. WindEffects has to do it.
+  LinkComponentRecorder<components::WorldLinearVelocity> linkVelocities(
+      "box_test1");
+  this->server->AddSystem(linkVelocities.systemPtr);
+
+  const std::size_t nIters{1000};
+  this->server->Run(true, nIters, false);
+  ASSERT_EQ(nIters, linkVelocities.values.size());
+
+  const auto velocitiesBeforeReset = linkVelocities.values;
+  EXPECT_GT(velocitiesBeforeReset.back().Data().X(), 1.0);
+
+  // Reset twice to check that it works every time
+  for (int reset = 1; reset <= 2; ++reset)
+  {
+    SCOPED_TRACE("Reset " + std::to_string(reset));
+
+    this->server->ResetAll();
+    // The reset is requested in the first iteration and done in the second one
+    this->server->Run(true, 2, false);
+    linkVelocities.values.clear();
+
+    this->server->Run(true, nIters, false);
+    ASSERT_EQ(nIters, linkVelocities.values.size());
+
+    EXPECT_LT(linkVelocities.values.front().Data().Length(), 0.1);
+    EXPECT_TRUE(velocitiesBeforeReset.back().Data().Equal(
+        linkVelocities.values.back().Data(), 0.05))
+        << "Before reset: " << velocitiesBeforeReset.back().Data()
+        << ", after reset: " << linkVelocities.values.back().Data();
+  }
+}
