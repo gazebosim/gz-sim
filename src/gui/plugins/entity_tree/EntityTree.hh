@@ -25,6 +25,8 @@
 #include <gz/sim/Entity.hh>
 #include <gz/sim/gui/GuiSystem.hh>
 
+#include <QStandardItem>
+
 namespace gz
 {
 namespace sim

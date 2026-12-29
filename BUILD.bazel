@@ -1334,6 +1334,26 @@ joint_traj_control_test_sources = glob([
 ) for src in joint_traj_control_test_sources]
 
 gz_sim_system_libraries(
+    srcs = glob([
+        "src/systems/kinematic_force_torque/**/*.cc",
+        "src/systems/kinematic_force_torque/**/*.hh",
+    ]),
+    so_lib_name = "gz-sim-kinematic-force-torque-system.so",
+    static_lib_name = "gz-sim-kinematic-force-torque-system-static",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":gz-sim",
+        "@gz-common",
+        "@gz-common//profiler",
+        "@gz-math",
+        "@gz-msgs",
+        "@gz-msgs//:gzmsgs_cc_proto",
+        "@gz-plugin//:register",
+        "@sdformat",
+    ],
+)
+
+gz_sim_system_libraries(
     srcs = glob(
         [
             "src/systems/kinetic_energy_monitor/**/*.cc",

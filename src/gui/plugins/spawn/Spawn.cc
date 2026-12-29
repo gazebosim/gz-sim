@@ -26,6 +26,8 @@
 #include <string>
 #include <vector>
 #include <QQmlProperty>
+#include <QQuickItem>
+#include <QUrl>
 
 #include <gz/common/Console.hh>
 #include <gz/common/MeshManager.hh>

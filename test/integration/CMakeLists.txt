@@ -37,6 +37,7 @@ set(tests
   halt_motion.cc
   hydrodynamics.cc
   hydrodynamics_flags.cc
+  hydrodynamics_currents.cc
   imu_system.cc
   include_sim_hh.cc
   joint.cc
@@ -44,6 +45,7 @@ set(tests
   joint_position_controller_system.cc
   joint_state_publisher_system.cc
   joint_trajectory_controller_system.cc
+  kinematic_force_torque_system.cc
   kinematic_links.cc
   kinetic_energy_monitor_system.cc
   lift_drag_system.cc
@@ -78,6 +80,7 @@ set(tests
   play_pause.cc
   pose_publisher_system.cc
   projector.cc
+  real_time_catch_up.cc
   rf_comms.cc
   recreate_entities.cc
   reset.cc
@@ -284,6 +287,11 @@ endif()
 # The default timeout (240s) doesn't seem to be enough for this test.
 if(TARGET INTEGRATION_tracked_vehicle_system )
   set_tests_properties(INTEGRATION_tracked_vehicle_system PROPERTIES TIMEOUT 300)
+endif()
+
+# It measures wall clock time: other tests running at once slow it down.
+if(TARGET INTEGRATION_real_time_catch_up)
+  set_tests_properties(INTEGRATION_real_time_catch_up PROPERTIES RUN_SERIAL TRUE)
 endif()
 
 if(TARGET INTEGRATION_examples_build)

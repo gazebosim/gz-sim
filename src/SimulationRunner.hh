@@ -469,6 +469,23 @@ namespace gz
       /// The default update rate is 500hz, which is a period of 2ms.
       private: std::chrono::steady_clock::duration updatePeriod{2ms};
 
+      /// \brief How much of the real time lost by steps that end late the
+      /// following steps make up, running without sleeping. Zero, the
+      /// default, drops it. Set with the world's
+      /// <gz:policies><real_time_catch_up>, in seconds.
+      private: std::chrono::steady_clock::duration realTimeCatchUp{0};
+
+      /// \brief The most <real_time_catch_up> can be, in seconds: more would
+      /// make the simulation run fast for that long after a stall.
+      private: static constexpr double kMaxRealTimeCatchUp{10.0};
+
+      /// \brief Set realTimeCatchUp from the text of <real_time_catch_up>.
+      /// A value that isn't a finite, non-negative number of seconds is an
+      /// error and leaves it at zero; one above kMaxRealTimeCatchUp is
+      /// capped.
+      /// \param[in] _seconds The text.
+      private: void SetRealTimeCatchUp(const std::string &_seconds);
+
       /// \brief The simulation epoch.
       /// All simulation times will be larger than the epoch. It defaults to 0.
       private: std::chrono::steady_clock::duration simTimeEpoch{0};

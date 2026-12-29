@@ -201,3 +201,33 @@ TEST_F(JointStatePublisherTest,
   // Make sure the callback was triggered at least once.
   EXPECT_GT(count, 0);
 }
+
+/////////////////////////////////////////////////
+TEST_F(JointStatePublisherTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetPublishesJointStates))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
+      "/test/worlds/diff_drive.sdf");
+
+  Server server(serverConfig);
+  server.SetUpdatePeriod(0ns);
+
+  int count = 0;
+  std::function<void(const msgs::Model &)> jointStateCb =
+    [&](const msgs::Model &)
+    {
+      count++;
+    };
+
+  transport::Node node;
+  node.Subscribe("/world/diff_drive/model/vehicle/joint_state", jointStateCb);
+
+  server.Run(true, 50, false);
+  EXPECT_GT(count, 0);
+
+  count = 0;
+  server.ResetAll();
+  server.Run(true, 50, false);
+  EXPECT_GT(count, 0);
+}

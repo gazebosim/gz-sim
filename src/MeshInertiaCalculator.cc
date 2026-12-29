@@ -96,28 +96,16 @@ void MeshInertiaCalculator::GetMeshTriangles(
   const gz::common::SubMesh *_subMesh)
 {
   // Get the vertices & indices of the mesh
-  double* vertArray = nullptr;
-  int* indArray = nullptr;
-  _subMesh->FillArrays(&vertArray, &indArray);
+  const gz::math::Vector3d *vertArray = _subMesh->VertexPtr();
+  const unsigned int *indArray = _subMesh->IndexPtr();
 
-  // Add check to see if size of the ind array is divisible by 3
-  for (unsigned int i = 0; i < _subMesh->IndexCount(); i += 3)
+  for (unsigned int i = 0; i + 2 < _subMesh->IndexCount(); i += 3)
   {
     Triangle triangle;
-    triangle.v0.X() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i])];
-    triangle.v0.Y() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i] + 1)];
-    triangle.v0.Z() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i] + 2)];
-    triangle.v1.X() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i+1])];
-    triangle.v1.Y() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i+1] + 1)];
-    triangle.v1.Z() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i+1] + 2)];
-    triangle.v2.X() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i+2])];
-    triangle.v2.Y() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i+2] + 1)];
-    triangle.v2.Z() = vertArray[static_cast<ptrdiff_t>(3 * indArray[i+2] + 2)];
-
     // Apply mesh scale to the triangle coordinates
-    triangle.v0 = triangle.v0 * _meshScale;
-    triangle.v1 = triangle.v1 * _meshScale;
-    triangle.v2 = triangle.v2 * _meshScale;
+    triangle.v0 = vertArray[indArray[i]] * _meshScale;
+    triangle.v1 = vertArray[indArray[i+1]] * _meshScale;
+    triangle.v2 = vertArray[indArray[i+2]] * _meshScale;
 
     triangle.centroid = (triangle.v0 + triangle.v1 + triangle.v2) / 3;
     _triangles.push_back(triangle);

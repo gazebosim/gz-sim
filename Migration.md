@@ -13,6 +13,14 @@ release will remove the deprecated code.
     derivatives (e.g. `<xUabsU>`, `<yVabsV>`) already incorporate fluid
     density. Existing SDF files that specify `<water_density>` will continue
     to load without error; the parameter is simply ignored.
+  * **Hydrodynamics**: The system no longer implements `ISystemPostUpdate`.
+    Its only job there was to find the current table loaded by
+    `EnvironmentPreload`, which it did only while the world entity was new.
+    The table is now read in `PreUpdate` whenever the world carries
+    environmental data, so a model spawned after the first iteration and a
+    data set reloaded at run time (through the `/world/<world>/environment`
+    topic or the Environment Loader GUI) now reach the plugin; both were
+    silently ignored before.
   * **Hydrodynamics**: A current loaded from environmental data
     (`<lookup_current_x|y|z>`) no longer silences the current topic and
     `<default_current>`; the two are added. A world that set both relied
@@ -262,6 +270,11 @@ release will remove the deprecated code.
     Both configurations resolve to `/model/robot1/link/base_link/cmd_vel`.
 
 * **Breaking Changes**
+  * `gz/sim/gui/GuiSystem.hh` now includes `<QObject>` instead of the
+    `<QtCore>` umbrella header, and gz-gui 11 public headers no longer
+    include `gz/gui/qt.h`. GUI plugins that relied on these headers to pull
+    in Qt indirectly must include the Qt headers they use, such as
+    `#include <QQuickItem>` or `#include <QQmlContext>`.
   * Plugins for entities spawned into the world should now be able to
     correctly find the world entity as its root entity during
     `System::Configure`. This is a behavior change as it impacts functions

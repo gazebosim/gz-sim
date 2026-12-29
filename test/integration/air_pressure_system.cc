@@ -110,6 +110,8 @@ TEST_F(AirPressureTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(AirPressure))
   EXPECT_TRUE(msg.header().has_stamp());
   EXPECT_EQ(0, msg.header().stamp().sec());
   EXPECT_LT(0, msg.header().stamp().nsec());
-  EXPECT_DOUBLE_EQ(101325.0, msg.pressure());
+  // Expected pressure at reference_altitude = 123 m from air_pressure.sdf
+  // (WorldPose stays at Z = 0 since no physics plugin is loaded).
+  EXPECT_NEAR(99856.1101498652, msg.pressure(), 1e-4);
   EXPECT_DOUBLE_EQ(0.0, msg.variance());
 }
