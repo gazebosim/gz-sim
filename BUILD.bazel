@@ -1030,6 +1030,8 @@ environmental_sensor_system_test_sources = glob([
         "//test:Helpers",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
+        "@gz-common",
+        "@gz-sensors",
         "@gz-utils//:ExtraTestMacros",
         "@sdformat",
     ],
