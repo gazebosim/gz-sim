@@ -1237,10 +1237,20 @@ void Physics::Update(const UpdateInfo &_info, EntityComponentManager &_ecm)
         this->dataPtr->Step(_info.dt);
     auto changedLinks = this->dataPtr->ChangedLinks(_ecm, stepOutput);
     this->dataPtr->UpdateSim(_ecm, changedLinks);
+  }
+}
 
-    // Entities scheduled to be removed should be removed from physics after the
-    // simulation step. Otherwise, since the to-be-removed entity still shows up
-    // in the ECM::Each the UpdatePhysics and UpdateSim calls will have an error
+//////////////////////////////////////////////////
+void Physics::PostUpdate(const UpdateInfo &,
+                         const EntityComponentManager &_ecm)
+{
+  GZ_PROFILE("Physics::PostUpdate");
+
+  if (this->dataPtr->engine)
+  {
+    // Entities scheduled to be removed in PreUpdate or any Update system
+    // (including those running after Physics::Update) must be removed from
+    // physics in PostUpdate before the ECM clears its removal view.
     this->dataPtr->RemovePhysicsEntities(_ecm);
   }
 }
@@ -5431,6 +5441,7 @@ GZ_ADD_PLUGIN(Physics,
                     System,
                     Physics::ISystemConfigure,
                     Physics::ISystemReset,
-                    Physics::ISystemUpdate)
+                    Physics::ISystemUpdate,
+                    Physics::ISystemPostUpdate)
 
 GZ_ADD_PLUGIN_ALIAS(Physics, "gz::sim::systems::Physics")
