@@ -88,6 +88,7 @@
 
 #include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/ResetUtils.hh"
 
 using namespace gz;
 using namespace sim;
@@ -1330,6 +1331,144 @@ TEST_F(PhysicsSystemFixtureWithDart6_10, JointPositionLimitsCommandComponent)
   EXPECT_NEAR(positions[0], positions[40], 3e-5);
   EXPECT_NEAR(positions[0], positions[49], 3e-5);
   EXPECT_LT(std::abs(positions[50]) + 1e-2, std::abs(positions[99]));
+}
+
+/////////////////////////////////////////////////
+/// Test that joint position limits changed at runtime are restored on world
+/// reset.
+TEST_F(PhysicsSystemFixtureWithDart6_10, ResetRestoresJointPositionLimits)
+{
+  const std::string sdfStr = R"(
+<?xml version="1.0" ?>
+<sdf version="1.9">
+  <world name="default">
+    <physics name="fast" type="ignored">
+      <real_time_factor>0</real_time_factor>
+    </physics>
+    <plugin
+      filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+    <plugin
+      filename="gz-sim-user-commands-system"
+      name="gz::sim::systems::UserCommands">
+    </plugin>
+    <model name="pend">
+      <link name="base">
+        <inertial><mass>1</mass></inertial>
+      </link>
+      <joint name="fix" type="fixed">
+        <parent>world</parent>
+        <child>base</child>
+      </joint>
+      <link name="arm">
+        <pose>0 0.5 0 0 0 0</pose>
+        <inertial>
+          <mass>1</mass>
+          <inertia>
+            <ixx>0.01</ixx><iyy>0.01</iyy><izz>0.01</izz>
+          </inertia>
+        </inertial>
+      </link>
+      <joint name="hinge" type="revolute">
+        <parent>base</parent>
+        <child>arm</child>
+        <pose>0 -0.5 0 0 0 0</pose>
+        <axis>
+          <xyz>1 0 0</xyz>
+          <limit>
+            <lower>-0.3</lower>
+            <upper>0.3</upper>
+          </limit>
+          <dynamics>
+            <damping>1.0</damping>
+          </dynamics>
+        </axis>
+      </joint>
+    </model>
+  </world>
+</sdf>)";
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(sdfStr);
+
+  Server server(serverConfig);
+  server.SetUpdatePeriod(1ms);
+
+  const std::string hingeName{"hinge"};
+  bool widenLimits{false};
+  double lastPosition{0.0};
+
+  test::Relay testSystem;
+
+  testSystem.OnPreUpdate(
+    [&](const UpdateInfo &, EntityComponentManager &_ecm)
+    {
+      _ecm.Each<components::Joint, components::Name>(
+        [&](const Entity &_entity,
+            const components::Joint *, components::Name *_name) -> bool
+        {
+          if (_name->Data() != hingeName)
+            return true;
+
+          if (!_ecm.Component<components::JointPosition>(_entity))
+          {
+            _ecm.CreateComponent(_entity, components::JointPosition());
+          }
+
+          if (widenLimits)
+          {
+            auto limitComp =
+              _ecm.Component<components::JointPositionLimitsCmd>(_entity);
+            if (!limitComp)
+            {
+              _ecm.CreateComponent(_entity,
+                components::JointPositionLimitsCmd({{-1.5, 1.5}}));
+            }
+            else
+            {
+              limitComp->Data() = {{-1.5, 1.5}};
+            }
+            widenLimits = false;
+          }
+          return true;
+        });
+    });
+
+  testSystem.OnPostUpdate(
+    [&](const UpdateInfo &, const EntityComponentManager &_ecm)
+    {
+      _ecm.Each<components::Joint,
+                components::Name,
+                components::JointPosition>(
+        [&](const Entity &,
+            const components::Joint *,
+            const components::Name *_name,
+            const components::JointPosition *_pos) -> bool
+        {
+          if (_name->Data() == hingeName && !_pos->Data().empty())
+          {
+            lastPosition = _pos->Data()[0];
+          }
+          return true;
+        });
+    });
+
+  server.AddSystem(testSystem.systemPtr);
+
+  // Under gravity the pendulum should settle at the SDF lower limit (-0.3).
+  server.Run(true, 400, false);
+  EXPECT_NEAR(lastPosition, -0.3, 0.05);
+
+  // Widen the limits at runtime and verify the joint swings past -0.3.
+  widenLimits = true;
+  server.Run(true, 500, false);
+  EXPECT_LT(lastPosition, -0.5);
+
+  // Reset the world; SDF limits [-0.3, 0.3] should be restored.
+  test::reset::RequestAndApplyWorldReset(server, "default");
+  server.Run(true, 500, false);
+  EXPECT_NEAR(lastPosition, -0.3, 0.05);
 }
 
 /////////////////////////////////////////////////
