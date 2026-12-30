@@ -19,6 +19,8 @@
 
 #include <gz/msgs/magnetometer.pb.h>
 
+#include <chrono>
+
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
 #include <gz/math/Pose3.hh>
@@ -37,6 +39,7 @@
 
 #include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/Subscription.hh"
 
 #define TOL 1e-4
 
@@ -140,4 +143,58 @@ TEST_F(MagnetometerTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RotatedMagnetometer))
   EXPECT_NEAR(magnetometerMsgs.back().mutable_field_tesla()->z(),
       field.Z(), TOL);
   mutex.unlock();
+}
+
+/////////////////////////////////////////////////
+// The test checks the field that is looked up for a world origin with a
+// negative latitude and longitude
+TEST_F(MagnetometerTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(NegativeLatitudeAndLongitude))
+{
+  // Start server
+  ServerConfig serverConfig;
+  const auto sdfFile = std::string(PROJECT_SOURCE_PATH) +
+    "/test/worlds/magnetometer_spherical_coordinates.sdf";
+  serverConfig.SetSdfFile(sdfFile);
+
+  Server server(serverConfig);
+  EXPECT_FALSE(server.Running());
+  EXPECT_FALSE(*server.Running(0));
+
+  auto topic = "world/magnetometer_spherical_coordinates/model/"
+      "magnetometer_model/link/link/sensor/magnetometer_sensor/magnetometer";
+
+  // subscribe to magnetometer topic
+  transport::Node node;
+  Subscription<msgs::Magnetometer> magnetometerSub;
+  ASSERT_NO_THROW(magnetometerSub.Subscribe(node, topic, 1u));
+
+  // step world in short batches until a reading arrives, which is delivered
+  // asynchronously
+  bool received = false;
+  for (int i = 0; i < 10 && !received; ++i)
+  {
+    server.Run(true, 200u, false);
+    received = magnetometerSub.WaitForMessages(1u, std::chrono::seconds(1));
+  }
+  ASSERT_TRUE(received);
+
+  // The lookup tables have a resolution of 10 degrees. The world origin is at
+  // latitude -25 and longitude -45, in the middle of the table entries for
+  // latitudes -30 and -20 and longitudes -50 and -40, so each interpolated
+  // value is the mean of these 4 entries:
+  //   declination: (-18 - 22 - 20 - 24) / 4 = -21 degrees
+  //   inclination: (-41 - 48 - 31 - 40) / 4 = -40 degrees
+  //   strength: (23 + 23 + 23 + 24) / 4 = 23.25 centi gauss
+  // The sensor is not rotated and by default reports gauss in the NED frame:
+  //   north: 0.2325 * cos(-40 deg) * cos(-21 deg) = 0.166276
+  //   east: 0.2325 * cos(-40 deg) * sin(-21 deg) = -0.063827
+  //   down: 0.2325 * sin(-40 deg) = -0.149448
+  const math::Vector3d field(0.166276, -0.063827, -0.149448);
+
+  const msgs::Magnetometer msg = magnetometerSub.Last();
+  const auto &measuredField = msg.field_tesla();
+  EXPECT_NEAR(measuredField.x(), field.X(), TOL);
+  EXPECT_NEAR(measuredField.y(), field.Y(), TOL);
+  EXPECT_NEAR(measuredField.z(), field.Z(), TOL);
 }
