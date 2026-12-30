@@ -206,15 +206,10 @@ class SinusoidalWrenchPlugin:
     gz::sim::EntityComponentManager &_ecm
   ) override;
 
-  public: gz::sim::EntityComponentManager *ecm{nullptr};
-
   public: std::map<std::string, gz::sim::Entity> link_entities;
 };
 
-// Store a reference to the ECM and to the link entities.
-//
-// The reference to the ECM is stored so it can be retrieved after the server
-// has run.
+// Store references to the link entities.
 void SinusoidalWrenchPlugin::Configure(
   const gz::sim::Entity &,
   const std::shared_ptr<const sdf::Element> &,
@@ -222,8 +217,6 @@ void SinusoidalWrenchPlugin::Configure(
   gz::sim::EventManager &
 )
 {
-  this->ecm = &_ecm;
-
   for (std::string model_name : kModelNames) {
     gz::sim::Entity model_entity = _ecm.EntityByComponents(
       gz::sim::components::Name(model_name),
@@ -294,7 +287,8 @@ TEST_F(EmptyTestFixture,
   ASSERT_FALSE(server.Running());
   ASSERT_TRUE(server.Run(true, kIter, false));
 
-  gz::sim::EntityComponentManager *ecm = system->ecm;
+  auto ecm = server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
 
   for (std::string model_name : kModelNames) {
     gz::sim::Link link = gz::sim::Link(system->link_entities[model_name]);

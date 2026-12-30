@@ -34,6 +34,18 @@ release will remove the deprecated code.
     derivatives (e.g. `<xUabsU>`, `<yVabsV>`) already incorporate fluid
     density. Existing SDF files that specify `<water_density>` will continue
     to load without error; the parameter is simply ignored.
+  * **Hydrodynamics**: The system no longer implements `ISystemPostUpdate`.
+    Its only job there was to find the current table loaded by
+    `EnvironmentPreload`, which it did only while the world entity was new.
+    The table is now read in `PreUpdate` whenever the world carries
+    environmental data, so a model spawned after the first iteration and a
+    data set reloaded at run time (through the `/world/<world>/environment`
+    topic or the Environment Loader GUI) now reach the plugin; both were
+    silently ignored before.
+  * **Hydrodynamics**: A current loaded from environmental data
+    (`<lookup_current_x|y|z>`) no longer silences the current topic and
+    `<default_current>`; the two are added. A world that set both relied
+    on the topic being ignored and now sees their sum.
 
 * **Hydrodynamics**
   * The Coriolis terms of the plugin's added mass (`<xDotU>` and the other
@@ -88,8 +100,9 @@ release will remove the deprecated code.
     base pointer is no longer supported.
 
 * **Deprecations**
-  * **AckermannSteering**: The `<sub_topic>` SDF parameter originally prefixes
-    the specified value with `/model/{model_name}/`.
+  * **System topic configuration:**: The `<sub_topic>` SDF parameter in
+    `AckermannSteering`, `JointController`, and `JointPositionController`
+    originally prefixes the specified value with `/model/{model_name}/`.
 
     With the new model namespace support, `<sub_topic>` uses the model namespace
     as the prefix when one is specified, while preserving the original behavior
@@ -239,8 +252,50 @@ release will remove the deprecated code.
     * `ComponentTypesWithPeriodicChanges` is significantly more expensive in
       the new architecture and had no users so it has been deprecated.
 
+  * **VelocityControl**: The `<link_name>` SDF parameter originally creates a
+    command topic `/model/{model_name}/link/{link_name}/cmd_vel` for each
+    specified link.
+
+    With the new model namespace support, the default link command topic uses
+    the model namespace as the prefix when one is specified, while preserving
+    the original behavior otherwise.
+
+    The `<link_name>` parameter is now deprecated. Users are encouraged to use
+    `<link>` instead, which also supports an optional `<topic>` element for
+    customizing the link command topic. Relative topics are prefixed with the
+    model namespace when specified, while absolute topics (starting with `/`)
+    remain unchanged.
+
+    For example, the following configuration:
+
+    ```xml
+    <model name="robot1">
+      <plugin ...>
+        <link_name>base_link</link_name>
+      </plugin>
+    </model>
+    ```
+
+    Can be replaced with:
+
+    ```xml
+    <model name="robot1" namespace="/model/{name}">
+      <plugin ...>
+        <link>
+          <name>base_link</name>
+          <topic>link/base_link/cmd_vel<topic>
+        </link>
+      </plugin>
+    </model>
+    ```
+    Both configurations resolve to `/model/robot1/link/base_link/cmd_vel`.
 
 * **Breaking Changes**
+  * `gz/sim/gui/GuiSystem.hh` now includes `<QObject>` instead of the
+    `<QtCore>` umbrella header, and gz-gui 11 public headers no longer
+    include `gz/gui/qt.h`. GUI plugins that relied on these headers to pull
+    in Qt indirectly must include the Qt headers they use, such as
+    `#include <QQuickItem>` or `#include <QQmlContext>`.
   * Plugins for entities spawned into the world should now be able to
     correctly find the world entity as its root entity during
     `System::Configure`. This is a behavior change as it impacts functions

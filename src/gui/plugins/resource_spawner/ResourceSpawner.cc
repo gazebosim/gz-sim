@@ -15,6 +15,11 @@
  *
  */
 
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QStandardItem>
+#include <QStandardItemModel>
+
 #include "ResourceSpawner.hh"
 
 #include <gz/msgs/boolean.pb.h>
