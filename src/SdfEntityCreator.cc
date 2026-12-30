@@ -100,6 +100,7 @@
 #include "gz/sim/components/World.hh"
 
 #include "rendering/MaterialParser/MaterialParser.hh"
+#include "LevelManager.hh"
 #include "ServerPrivate.hh"
 
 class gz::sim::SdfEntityCreatorPrivate
@@ -376,9 +377,10 @@ void SdfEntityCreator::CreateEntities(const sdf::World *_world,
           const components::Performer *,
           const components::PerformerRef *_ref) -> bool
   {
-    std::optional<Entity> parentEntity =
-      this->dataPtr->ecm->EntityByName(_ref->Data());
-    if (!parentEntity)
+    const Entity parentEntity =
+      LevelManager::FindEntity<components::Model, components::Actor>(
+        *this->dataPtr->ecm, _ref->Data(), true);
+    if (parentEntity == kNullEntity)
     {
       // Performers have not been created yet. Try to create the model
       // or actor and attach the performer.
@@ -404,7 +406,7 @@ void SdfEntityCreator::CreateEntities(const sdf::World *_world,
     }
     else
     {
-      this->SetParent(_entity, *parentEntity);
+      this->SetParent(_entity, parentEntity);
     }
     return true;
   });
