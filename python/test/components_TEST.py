@@ -358,6 +358,20 @@ class TestComponents(unittest.TestCase):
         self.assertIsNotNone(ret_elem)
         self.assertEqual("contact_elem", ret_elem.get_name())
 
+    def test_camera_frustum_roundtrip(self):
+        """Check that camera frustum geometry roundtrips through Python."""
+        ecm = EntityComponentManager()
+        e = ecm.create_entity()
+        comp = components.CameraFrustum
+
+        data = [1.0, 4.0 / 3.0, 0.1, 10.0]
+        ecm.create_component(e, comp, data)
+        self.assertEqual(data, ecm.component_data(e, comp))
+
+        updated = [0.7, 2.0, 0.2, 20.0]
+        ecm.set_component_data(e, comp, updated)
+        self.assertEqual(updated, ecm.component_data(e, comp))
+
     def test_all_registered_components_roundtrip(self):
         """Test that every registered component can roundtrip default data."""
         ecm = EntityComponentManager()

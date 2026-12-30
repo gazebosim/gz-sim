@@ -37,6 +37,7 @@
 #include "gz/sim/components/Atmosphere.hh"
 #include "gz/sim/components/BoundingBoxCamera.hh"
 #include "gz/sim/components/Camera.hh"
+#include "gz/sim/components/CameraFrustum.hh"
 #include "gz/sim/components/CanonicalLink.hh"
 #include "gz/sim/components/CastShadows.hh"
 #include "gz/sim/components/ChildLinkName.hh"
@@ -1289,6 +1290,14 @@ Entity SdfEntityCreator::CreateEntities(const sdf::Sensor *_sensor)
   {
     gzwarn << "Sensor type [" << static_cast<int>(_sensor->Type())
             << "] not supported yet." << std::endl;
+  }
+
+  // The GUI ECM does not receive every camera field through SensorSerializer.
+  // Synchronize the symmetric frustum geometry from the full server-side SDF.
+  if (const auto geometry = components::CameraFrustumFromSensor(*_sensor))
+  {
+    this->dataPtr->ecm->CreateComponent(sensorEntity,
+        components::CameraFrustum(geometry->Data()));
   }
 
   // Keep track of sensors so we can load their plugins after loading the entire

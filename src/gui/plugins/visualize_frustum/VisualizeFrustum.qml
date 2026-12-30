@@ -16,7 +16,6 @@
 */
 import QtQuick 2.9
 import QtQuick.Controls 2.1
-import QtQuick.Dialogs
 import QtQuick.Controls.Material 2.1
 import QtQuick.Layouts 1.3
 import "qrc:/qml"
@@ -50,29 +49,33 @@ GridLayout {
     text: "\u21bb"
     Material.background: Material.primary
     onClicked: {
-      combo.currentIndex = 0
       _VisualizeFrustum.OnRefresh();
     }
     ToolTip.visible: hovered
     ToolTip.delay: tooltipDelay
     ToolTip.timeout: tooltipTimeout
-    ToolTip.text: qsTr("Refresh list of topics publishing Logical Camera Sensor messages")
+    ToolTip.text: qsTr("Refresh camera list")
   }
 
   ComboBox {
     Layout.columnSpan: 5
     id: combo
     Layout.fillWidth: true
-    model: _VisualizeFrustum.topicList
-    currentIndex: 0
-    onCurrentIndexChanged: {
-      if (currentIndex < 0)
-        return;
-      _VisualizeFrustum.OnTopic(textAt(currentIndex));
+    objectName: "cameraSelector"
+    function syncCameras() {
+      var paths = _VisualizeFrustum.cameras
+      model = paths
+      currentIndex = paths.indexOf(_VisualizeFrustum.selection)
     }
+    Component.onCompleted: syncCameras()
+    Connections {
+      target: _VisualizeFrustum
+      function onCamerasChanged() { combo.syncCameras() }
+    }
+    onActivated: function(index) { _VisualizeFrustum.Select(textAt(index)) }
     ToolTip.visible: hovered
     ToolTip.delay: tooltipDelay
     ToolTip.timeout: tooltipTimeout
-    ToolTip.text: qsTr("Gazebo Transport topics publishing Logical Camera Sensor messages")
+    ToolTip.text: qsTr("Camera entity path")
   }
 }
