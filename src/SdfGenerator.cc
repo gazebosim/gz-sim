@@ -99,7 +99,13 @@ namespace sdf_generator
   /// \brief Checks if a string is a number
   /// \param[in] _str The string to check
   /// \return True if the string is a number
-  bool isNumber(const std::string &_str);
+  bool isNumber(const std::string &_str)
+  {
+    for (const char &c : _str)
+      if (!std::isdigit(c)) return false;
+
+    return true;
+  }
 
   /////////////////////////////////////////////////
   /// \brief Remove version number from Fuel URI
@@ -956,18 +962,6 @@ namespace sdf_generator
     }
 
     return updateJointNameAndPose();
-  }
-
-  /////////////////////////////////////////////////
-  /// \brief Checks if a string is a number
-  /// \param[in] _str The string to check
-  /// \return True if the string is a number
-  bool isNumber(const std::string &_str)
-  {
-    for (const char &c : _str)
-      if (!std::isdigit(c)) return false;
-
-    return true;
   }
 
   /////////////////////////////////////////////////
