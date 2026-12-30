@@ -31,6 +31,7 @@
 #endif
 #include <numeric>
 #include <string>
+#include <unordered_set>
 
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
@@ -42,6 +43,7 @@
 #include <gz/transport/log/MsgIter.hh>
 #include <gz/transport/log/Playback.hh>
 #include <gz/transport/log/QualifiedTime.hh>
+#include <gz/math/Helpers.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
@@ -311,6 +313,56 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogPlaybackStatistics))
   EXPECT_EQ(1000000, startTimePair.second);
   EXPECT_EQ(5, endTimePair.first);
   EXPECT_EQ(0, endTimePair.second);
+}
+
+/////////////////////////////////////////////////
+TEST_F(LogSystemTest,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(LogPlaybackCreateEntityNoWorldCollision))
+{
+  auto logPath = common::joinPaths(PROJECT_SOURCE_PATH, "test", "media",
+      "rolling_shapes_log");
+
+  ServerConfig config;
+  config.SetLogPlaybackPath(logPath);
+
+  Server server(config);
+  server.Run(true, 1, false);
+
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+
+    const Entity minExpected = static_cast<Entity>(math::MAX_I32 / 4);
+    const Entity maxExpected = static_cast<Entity>(math::MAX_I32 / 2);
+
+    std::unordered_set<Entity> created;
+    for (int i = 0; i < 3; ++i)
+    {
+      const Entity ent = ecm->CreateEntity();
+      EXPECT_NE(kNullEntity, ent);
+      EXPECT_FALSE(ecm->HasEntity(kNullEntity));
+      EXPECT_EQ(0u, ent >> 56);
+      EXPECT_GT(ent, minExpected);
+      EXPECT_LT(ent, maxExpected);
+      EXPECT_TRUE(created.insert(ent).second);
+    }
+  }
+
+  // Recorded world remains intact while stepping playback.
+  server.Run(true, 10, false);
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    bool foundStats = false;
+    ecm->Each<components::LogPlaybackStatistics>(
+        [&](const Entity &,
+            const components::LogPlaybackStatistics *) -> bool
+        {
+          foundStats = true;
+          return true;
+        });
+    EXPECT_TRUE(foundStats);
+  }
 }
 
 /////////////////////////////////////////////////

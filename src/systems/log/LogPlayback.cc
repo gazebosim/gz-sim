@@ -26,6 +26,7 @@
 #include <gz/common/Filesystem.hh>
 #include <gz/common/Profiler.hh>
 #include <gz/fuel_tools/Zip.hh>
+#include <gz/math/Helpers.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/msgs/Utility.hh>
 #include <gz/plugin/RegisterMore.hh>
@@ -163,9 +164,10 @@ void LogPlayback::Configure(const Entity &,
   // Prepend working directory if path is relative
   this->dataPtr->logPath = common::absPath(this->dataPtr->logPath);
 
-  // Set the entity offset.
+  // Set the entity offset within EnTT's entity-index range and disjoint from
+  // GuiRunner's offset (math::MAX_I32 / 2).
   // \todo This number should be included in the log file.
-  _ecm.SetEntityCreateOffset(math::MAX_I64 / 2);
+  _ecm.SetEntityCreateOffset(math::MAX_I32 / 4);
 
   // If path is a file, assume it is a compressed file
   // (Otherwise assume it is a directory containing recorded files.)

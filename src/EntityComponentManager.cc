@@ -114,14 +114,25 @@ namespace
   struct RemovedComponents {
     std::unordered_set<ComponentTypeId> data;
   };
+
+  /// \brief Maximum sequential entity ID representable in EnTT's lower
+  /// entity-index bits with version 0, excluding entt::null.
+  constexpr Entity kMaxEntityId = entt::entt_traits<Entity>::entity_mask - 1u;
 }
 
 class gz::sim::EntityComponentManagerPrivate
 {
+  /// \brief Check whether an entity's EnTT sparse slot is currently live,
+  /// regardless of version bits.
+  /// \param[in] _entity Entity ID to test.
+  /// \return True if a live entity occupies the same EnTT entity index.
+  public: bool EntitySlotInUse(Entity _entity) const;
+
   /// \brief Implementation of the CreateEntity function, which takes a specific
   /// entity as input.
   /// \param[in] _entity Entity to be created.
-  /// \return Created entity, which should match the input.
+  /// \return Created entity, which matches the input, or kNullEntity if
+  /// invalid or its EnTT entity slot is already in use.
   public: Entity CreateEntityImplementation(Entity _entity);
 
   /// \brief Recursively insert an entity and all its descendants into a given
@@ -326,16 +337,62 @@ size_t EntityComponentManager::EntityCount() const
 }
 
 /////////////////////////////////////////////////
+bool EntityComponentManagerPrivate::EntitySlotInUse(const Entity _entity) const
+{
+  using Traits = entt::entt_traits<Entity>;
+  const auto *entities = this->registry.storage<Entity>();
+  if (!entities)
+  {
+    return false;
+  }
+
+  const auto curr = Traits::construct(
+      Traits::to_entity(_entity), entities->current(_entity));
+  return curr != entt::tombstone &&
+         entities->index(curr) < entities->free_list();
+}
+
+/////////////////////////////////////////////////
 Entity EntityComponentManager::CreateEntity()
 {
-  this->dataPtr->entityCount++;
-  return this->dataPtr->CreateEntityImplementation(this->dataPtr->entityCount);
+  const Entity nextBase =
+      (this->dataPtr->entityCount >= kMaxEntityId) ?
+      0u : this->dataPtr->entityCount;
+  const Entity firstCandidate = nextBase + 1u;
+  Entity candidate = firstCandidate;
+
+  while (this->dataPtr->EntitySlotInUse(candidate))
+  {
+    candidate = (candidate >= kMaxEntityId) ? 1u : (candidate + 1u);
+    if (candidate == firstCandidate)
+    {
+      gzerr << "Reached maximum number of entities." << std::endl;
+      return kNullEntity;
+    }
+  }
+
+  this->dataPtr->entityCount = candidate;
+  return this->dataPtr->CreateEntityImplementation(candidate);
 }
 
 /////////////////////////////////////////////////
 Entity EntityComponentManagerPrivate::CreateEntityImplementation(Entity _entity)
 {
   GZ_PROFILE("EntityComponentManager::CreateEntityImplementation");
+  if (_entity == kNullEntity || _entity == entt::null ||
+      _entity == entt::tombstone)
+  {
+    gzerr << "Cannot create invalid entity [" << _entity << "]." << std::endl;
+    return kNullEntity;
+  }
+
+  if (this->EntitySlotInUse(_entity))
+  {
+    gzerr << "Cannot create entity [" << _entity
+          << "] because its entity slot is already in use." << std::endl;
+    return kNullEntity;
+  }
+
   const auto e = this->registry.create(_entity);
   this->registry.emplace<NewEntity>(e);
   return e;
@@ -1550,6 +1607,11 @@ void EntityComponentManager::SetState(
     const auto &entityMsg = _stateMsg.entities(e);
 
     Entity entity{entityMsg.id()};
+    if (entity == kNullEntity)
+    {
+      gzerr << "Cannot set state for kNullEntity." << std::endl;
+      continue;
+    }
 
     // Remove entity
     if (entityMsg.remove())
@@ -1572,7 +1634,7 @@ void EntityComponentManager::SetState(
 
     Entity entity{entityMsg.id()};
 
-    if (entityMsg.remove())
+    if (entityMsg.remove() || !this->HasEntity(entity))
     {
       continue;
     }
@@ -1651,6 +1713,11 @@ void EntityComponentManager::SetState(
     const auto &entityMsg = iter.second;
 
     Entity entity{entityMsg.id()};
+    if (entity == kNullEntity)
+    {
+      gzerr << "Cannot set state for kNullEntity." << std::endl;
+      continue;
+    }
 
     // Remove entity
     if (entityMsg.remove())
@@ -1673,7 +1740,7 @@ void EntityComponentManager::SetState(
 
     Entity entity{entityMsg.id()};
 
-    if (entityMsg.remove())
+    if (entityMsg.remove() || !this->HasEntity(entity))
     {
       continue;
     }
@@ -1865,6 +1932,14 @@ std::unordered_set<ComponentTypeId> EntityComponentManager::ComponentTypes(
 /////////////////////////////////////////////////
 void EntityComponentManager::SetEntityCreateOffset(uint64_t _offset)
 {
+  if (_offset >= kMaxEntityId)
+  {
+    gzerr << "Setting an entity offset of [" << _offset
+          << "] exceeds the maximum supported entity offset ["
+          << kMaxEntityId - 1u << "]. Ignoring offset.\n";
+    return;
+  }
+
   if (_offset < this->dataPtr->entityCount)
   {
     gzwarn << "Setting an entity offset of [" << _offset << "] is less than "
@@ -2050,8 +2125,16 @@ void EntityComponentManager::ApplyEntityDiff(
     {
       if (!this->HasEntity(entity))
       {
+        if (entity == kNullEntity || entity == entt::null ||
+            entity == entt::tombstone ||
+            this->dataPtr->EntitySlotInUse(entity))
+        {
+          gzerr << "Cannot apply entity diff for invalid or conflicting "
+                << "entity [" << entity << "]." << std::endl;
+          continue;
+        }
         std::ignore = this->Registry().create(entity);
-        if (entity >= this->dataPtr->entityCount)
+        if (entity <= kMaxEntityId && entity >= this->dataPtr->entityCount)
         {
           this->dataPtr->entityCount = entity;
         }

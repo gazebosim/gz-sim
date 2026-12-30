@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <unordered_set>
@@ -26,6 +27,7 @@
 
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
+#include <gz/math/Helpers.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/math/Rand.hh>
 #include <gz/utils/ExtraTestMacros.hh>
@@ -3989,6 +3991,211 @@ TEST_P(EntityComponentManagerFixture, EachRuntimeTypedRejectsInternalTypes)
         return true;
       }));
   EXPECT_EQ(1, calls);
+}
+
+/////////////////////////////////////////////////
+TEST_P(EntityComponentManagerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(SetStateThenCreateAndClone))
+{
+  Entity parent = manager.CreateEntity();
+  manager.CreateComponent(parent, Name("world"));
+  Entity model = manager.CreateEntity();
+  manager.CreateComponent(model, Name("box"));
+  manager.CreateComponent(model, ParentEntity(parent));
+  Entity link = manager.CreateEntity();
+  manager.CreateComponent(link, Link());
+  manager.CreateComponent(link, CanonicalLink());
+  manager.CreateComponent(link, Name("link"));
+  manager.CreateComponent(link, ParentEntity(model));
+  manager.CreateComponent(model, ModelCanonicalLink(link));
+
+  const msgs::SerializedState stateMsg = manager.State();
+  msgs::SerializedStateMap stateMapMsg;
+  manager.State(stateMapMsg);
+
+  auto verifyCreate = [&](EntityCompMgrTest &_dst)
+  {
+    EXPECT_FALSE(_dst.HasEntity(kNullEntity));
+
+    // CreateEntity after SetState must skip existing IDs instead of colliding
+    // and falling back to EnTT's generate() (which would mint kNullEntity).
+    const Entity created = _dst.CreateEntity();
+    EXPECT_NE(kNullEntity, created);
+    EXPECT_FALSE(_dst.HasEntity(kNullEntity));
+    EXPECT_EQ(4u, created);
+    EXPECT_TRUE(_dst.HasEntity(created));
+
+    const Entity created2 = _dst.CreateEntity();
+    EXPECT_EQ(5u, created2);
+  };
+
+  auto verifyClone = [&](EntityCompMgrTest &_dst)
+  {
+    // Clone directly after SetState (with entityCount == 0) must succeed and
+    // rewire the cloned canonical link without creating live kNullEntity.
+    const Entity cloned = _dst.Clone(model, parent, "box_clone", true);
+    EXPECT_NE(kNullEntity, cloned);
+    EXPECT_FALSE(_dst.HasEntity(kNullEntity));
+    ASSERT_TRUE(_dst.HasEntity(cloned));
+    auto *clonedName = _dst.Component<Name>(cloned);
+    ASSERT_NE(nullptr, clonedName);
+    EXPECT_EQ("box_clone_1", clonedName->Data());
+    auto *clonedCanon = _dst.Component<ModelCanonicalLink>(cloned);
+    ASSERT_NE(nullptr, clonedCanon);
+    EXPECT_NE(link, clonedCanon->Data());
+    EXPECT_TRUE(_dst.HasEntity(clonedCanon->Data()));
+  };
+
+  {
+    EntityCompMgrTest dst;
+    dst.SetState(stateMsg);
+    verifyCreate(dst);
+  }
+  {
+    EntityCompMgrTest dst;
+    dst.SetState(stateMapMsg);
+    verifyCreate(dst);
+  }
+  {
+    EntityCompMgrTest dst;
+    dst.SetState(stateMsg);
+    verifyClone(dst);
+  }
+  {
+    EntityCompMgrTest dst;
+    dst.SetState(stateMapMsg);
+    verifyClone(dst);
+  }
+}
+
+/////////////////////////////////////////////////
+TEST_P(EntityComponentManagerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(SetStateWithDestroyedEntityAndDisjointIds))
+{
+  // Destroy entity 1 (putting a version-bumped slot on EnTT's free list),
+  // hydrate entity 3 via SetState, and verify CreateEntity returns 4 rather
+  // than popping a version-tagged recycled ID.
+  const Entity e1 = manager.CreateEntity();
+  const Entity e2 = manager.CreateEntity();
+  EXPECT_EQ(1u, e1);
+  EXPECT_EQ(2u, e2);
+
+  manager.RequestRemoveEntity(e1);
+  manager.ProcessEntityRemovals();
+  EXPECT_FALSE(manager.HasEntity(e1));
+
+  msgs::SerializedState stateMsg;
+  stateMsg.add_entities()->set_id(3u);
+  manager.SetState(stateMsg);
+  EXPECT_TRUE(manager.HasEntity(3u));
+
+  const Entity next = manager.CreateEntity();
+  EXPECT_EQ(4u, next);
+  EXPECT_EQ(0u, next >> 56);
+  EXPECT_FALSE(manager.HasEntity(kNullEntity));
+
+  // Re-creating a previously destroyed entity ID via SetState restores the
+  // exact version-0 ID.
+  msgs::SerializedState restoreMsg;
+  restoreMsg.add_entities()->set_id(e1);
+  manager.SetState(restoreMsg);
+  EXPECT_TRUE(manager.HasEntity(e1));
+
+  // Hydrating a high-offset entity (as GuiRunner does via WorldControlState)
+  // must not jump entityCount into the GUI's disjoint offset space.
+  const Entity guiEntity = static_cast<Entity>(math::MAX_I32 / 2) + 1u;
+  msgs::SerializedStateMap guiStateMsg;
+  (*guiStateMsg.mutable_entities())[guiEntity].set_id(guiEntity);
+  manager.SetState(guiStateMsg);
+  EXPECT_TRUE(manager.HasEntity(guiEntity));
+
+  const Entity serverNext = manager.CreateEntity();
+  EXPECT_EQ(5u, serverNext);
+}
+
+/////////////////////////////////////////////////
+TEST_P(EntityComponentManagerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(SetStateRejectsInvalidAndConflictingIds))
+{
+  using Traits = entt::entt_traits<Entity>;
+  const std::vector<Entity> invalidIds = {
+    kNullEntity,
+    static_cast<Entity>(entt::null),
+    static_cast<Entity>(entt::tombstone),
+    Traits::entity_mask,
+    static_cast<Entity>(Traits::version_mask) << 56 | 1u,
+  };
+
+  for (const Entity badId : invalidIds)
+  {
+    EntityCompMgrTest dst;
+    msgs::SerializedState stateMsg;
+    auto *ent = stateMsg.add_entities();
+    ent->set_id(badId);
+    auto *comp = ent->add_components();
+    comp->set_type(Name::typeId);
+    comp->set_component("invalid");
+    dst.SetState(stateMsg);
+    EXPECT_EQ(0u, dst.EntityCount()) << "badId=" << badId;
+    EXPECT_FALSE(dst.HasEntity(kNullEntity)) << "badId=" << badId;
+
+    EntityCompMgrTest dstMap;
+    msgs::SerializedStateMap stateMapMsg;
+    auto &entMap = (*stateMapMsg.mutable_entities())[badId];
+    entMap.set_id(badId);
+    auto &compMap = (*entMap.mutable_components())[Name::typeId];
+    compMap.set_type(Name::typeId);
+    compMap.set_component("invalid");
+    dstMap.SetState(stateMapMsg);
+    EXPECT_EQ(0u, dstMap.EntityCount()) << "badId=" << badId;
+    EXPECT_FALSE(dstMap.HasEntity(kNullEntity)) << "badId=" << badId;
+  }
+
+  // Same lower-56-bit sparse slot with a different EnTT version must be
+  // rejected without minting an orphan fallback entity.
+  const Entity live = manager.CreateEntity();
+  ASSERT_EQ(1u, live);
+  const Entity versionedCollision = (Entity{1u} << 56) | live;
+  msgs::SerializedState collisionMsg;
+  collisionMsg.add_entities()->set_id(versionedCollision);
+  manager.SetState(collisionMsg);
+  EXPECT_EQ(1u, manager.EntityCount());
+  EXPECT_FALSE(manager.HasEntity(versionedCollision));
+  EXPECT_FALSE(manager.HasEntity(kNullEntity));
+}
+
+/////////////////////////////////////////////////
+TEST_P(EntityComponentManagerFixture,
+    GZ_UTILS_TEST_DISABLED_ON_WIN32(SetEntityCreateOffsetGuards))
+{
+  using Traits = entt::entt_traits<Entity>;
+  const Entity e1 = manager.CreateEntity();
+  ASSERT_EQ(1u, e1);
+
+  // Offsets that set EnTT's upper version bits or reach entt::null are ignored.
+  const std::vector<uint64_t> invalidOffsets = {
+    Traits::entity_mask - 1u,
+    Traits::entity_mask,
+    static_cast<uint64_t>(math::MAX_I64 / 2),
+    std::numeric_limits<uint64_t>::max(),
+  };
+
+  for (size_t i = 0; i < invalidOffsets.size(); ++i)
+  {
+    manager.SetEntityCreateOffset(invalidOffsets[i]);
+    const Entity next = manager.CreateEntity();
+    EXPECT_EQ(static_cast<Entity>(2u + i), next)
+        << "offset=" << invalidOffsets[i];
+    EXPECT_EQ(0u, next >> 56);
+    EXPECT_FALSE(manager.HasEntity(kNullEntity));
+  }
+
+  // Lowering the offset onto an already-occupied entity skips occupied slots
+  // instead of colliding and returning kNullEntity.
+  manager.SetEntityCreateOffset(0u);
+  const Entity afterResetOffset = manager.CreateEntity();
+  EXPECT_EQ(static_cast<Entity>(2u + invalidOffsets.size()), afterResetOffset);
+  EXPECT_FALSE(manager.HasEntity(kNullEntity));
 }
 
 // Run multiple times. We want to make sure that static globals don't cause
