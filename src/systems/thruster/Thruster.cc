@@ -776,7 +776,7 @@ void Thruster::PostUpdate(const UpdateInfo &/*unused*/,
 void Thruster::Reset(const UpdateInfo &/*_info*/,
   EntityComponentManager &/*_ecm*/)
 {
-  std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
+  std::lock_guard<std::mutex> lock(this->dataPtr->mtx);
   this->dataPtr->thrust = 0.0;
   this->dataPtr->propellerAngVel = 0.0;
   this->dataPtr->linearVelocity = 0.0;
