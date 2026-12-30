@@ -669,3 +669,33 @@ TEST_F(ThrusterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ThrusterDeadBand))
   this->TestWorld(world, ns, topic, 0.005, 950, 0.25, 1e-2, 0.2, 0.9, 0.01,
                   false, false, 100.1, 50.0, db_topic);
 }
+
+/////////////////////////////////////////////////
+TEST_F(ThrusterTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetClearsThrustCommand))
+{
+  auto world = common::joinPaths(std::string(PROJECT_SOURCE_PATH),
+      "test", "worlds", "thruster.sdf");
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(world);
+  Server server(serverConfig);
+
+  transport::Node node;
+  auto pub = node.Advertise<msgs::Double>(
+      "/model/sub/joint/propeller_joint/cmd_thrust");
+  msgs::Double cmd;
+  cmd.set_data(100.0);
+  pub.Publish(cmd);
+  server.Run(true, 100, false);
+
+  server.ResetAll();
+  server.Run(true, 100, false);
+
+  auto ecm = server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto model = ecm->EntityByComponents(components::Name("sub"));
+  ASSERT_NE(kNullEntity, model);
+  auto pose = ecm->Component<components::Pose>(model);
+  ASSERT_NE(nullptr, pose);
+  EXPECT_NEAR(0.0, pose->Data().Pos().X(), 1e-3);
+}

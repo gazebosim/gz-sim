@@ -139,7 +139,8 @@ namespace systems
     public gz::sim::System,
     public gz::sim::ISystemConfigure,
     public gz::sim::ISystemPreUpdate,
-    public gz::sim::ISystemPostUpdate
+    public gz::sim::ISystemPostUpdate,
+    public gz::sim::ISystemReset
   {
     /// \brief Constructor
     public: Thruster();
@@ -159,6 +160,10 @@ namespace systems
     /// Documentation inherited
     public: void PostUpdate(const UpdateInfo &_info,
         const EntityComponentManager &_ecm) override;
+
+    /// Documentation inherited
+    public: void Reset(const UpdateInfo &_info,
+        EntityComponentManager &_ecm) override;
 
     /// \brief Private data pointer
     private: std::unique_ptr<ThrusterPrivateData> dataPtr;

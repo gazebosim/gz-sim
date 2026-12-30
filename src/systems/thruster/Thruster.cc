@@ -772,10 +772,22 @@ void Thruster::PostUpdate(const UpdateInfo &/*unused*/,
   this->dataPtr->enabled = this->dataPtr->HasSufficientBattery(_ecm);
 }
 
+/////////////////////////////////////////////////
+void Thruster::Reset(const UpdateInfo &/*_info*/,
+  EntityComponentManager &/*_ecm*/)
+{
+  std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
+  this->dataPtr->thrust = 0.0;
+  this->dataPtr->propellerAngVel = 0.0;
+  this->dataPtr->linearVelocity = 0.0;
+  this->dataPtr->enabled = true;
+}
+
 GZ_ADD_PLUGIN(
   Thruster, System,
   Thruster::ISystemConfigure,
   Thruster::ISystemPreUpdate,
-  Thruster::ISystemPostUpdate)
+  Thruster::ISystemPostUpdate,
+  Thruster::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(Thruster, "gz::sim::systems::Thruster")
