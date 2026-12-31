@@ -18,7 +18,9 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gz/msgs/actuators.pb.h>
@@ -28,9 +30,13 @@
 #include <gz/common/Util.hh>
 #include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
+#include <sdf/Model.hh>
+#include <sdf/Root.hh>
+#include <sdf/World.hh>
 
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/JointPosition.hh"
+#include "gz/sim/components/JointVelocity.hh"
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Name.hh"
 
@@ -476,4 +482,49 @@ TEST_F(JointPositionControllerTestFixture,
   pos = this->JointPosition(server, jointName);
   ASSERT_FALSE(pos.empty());
   EXPECT_NEAR(pos.at(0), targetPosition, TOL);
+}
+
+/////////////////////////////////////////////////
+// Exercise the feedback path with physics and a fixed target from startup.
+// See https://github.com/gazebosim/gz-sim/issues/1175
+TEST_F(JointPositionControllerTestFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(DerivativeOnMeasurement))
+{
+  sdf::Root root;
+  ASSERT_TRUE(root.Load(common::joinPaths(PROJECT_SOURCE_PATH, "test",
+      "worlds", "joint_position_controller.sdf")).empty());
+  auto *world = root.WorldByIndex(0);
+  ASSERT_NE(nullptr, world);
+  auto *model = world->ModelByName("joint_position_controller_test");
+  ASSERT_NE(nullptr, model);
+  ASSERT_EQ(1u, model->Plugins().size());
+  auto plugin = model->Plugins().front();
+  ASSERT_TRUE(plugin.InsertContent(
+      "<derivative_on_measurement>true</derivative_on_measurement>"
+      "<initial_position>1</initial_position>"));
+  model->ClearPlugins();
+  model->AddPlugin(plugin);
+
+  ServerConfig config;
+  config.SetSdfRoot(root);
+  Server server(config);
+  server.SetUpdatePeriod(std::chrono::nanoseconds::zero());
+  ASSERT_TRUE(server.Run(true, 10, false));
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    const auto joint = ecm->EntityByComponents(components::Joint(),
+        components::Name("j1"));
+    ASSERT_NE(kNullEntity, joint);
+    const auto *vel = ecm->Component<components::JointVelocity>(joint);
+    ASSERT_NE(nullptr, vel);
+    ASSERT_FALSE(vel->Data().empty());
+    EXPECT_GT(vel->Data()[0], 0.0);
+  }
+
+  // After one simulated second the joint should be within 1% of the target.
+  ASSERT_TRUE(server.Run(true, 990, false));
+  auto pos = this->JointPosition(server, "j1");
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(1.0, pos[0], 0.01);
 }
