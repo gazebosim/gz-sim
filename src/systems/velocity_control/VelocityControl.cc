@@ -74,6 +74,12 @@ class gz::sim::systems::VelocityControlPrivate
   /// \brief Angular velocity of a model
   public: math::Vector3d angularVelocity{0, 0, 0};
 
+  /// \brief Initial angular velocity from SDF
+  public: math::Vector3d initialAngularVelocity{0, 0, 0};
+
+  /// \brief Initial linear velocity from SDF
+  public: math::Vector3d initialLinearVelocity{0, 0, 0};
+
   /// \brief Linear velocity of a model
   public: math::Vector3d linearVelocity{0, 0, 0};
 
@@ -129,6 +135,7 @@ void VelocityControl::Configure(const Entity &_entity,
   if (_sdf->HasElement("initial_linear"))
   {
     this->dataPtr->linearVelocity = _sdf->Get<math::Vector3d>("initial_linear");
+    this->dataPtr->initialLinearVelocity = this->dataPtr->linearVelocity;
     msgs::Set(this->dataPtr->targetVel.mutable_linear(),
         this->dataPtr->linearVelocity);
     gzmsg << "Linear velocity initialized to ["
@@ -139,6 +146,7 @@ void VelocityControl::Configure(const Entity &_entity,
   {
     this->dataPtr->angularVelocity =
         _sdf->Get<math::Vector3d>("initial_angular");
+    this->dataPtr->initialAngularVelocity = this->dataPtr->angularVelocity;
     msgs::Set(this->dataPtr->targetVel.mutable_angular(),
         this->dataPtr->angularVelocity);
     gzmsg << "Angular velocity initialized to ["
@@ -404,11 +412,28 @@ void VelocityControlPrivate::OnLinkCmdVel(const msgs::Twist &_msg,
   }
 }
 
+//////////////////////////////////////////////////
+void VelocityControl::Reset(const UpdateInfo &/*_info*/,
+                            EntityComponentManager &/*_ecm*/)
+{
+  std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
+  this->dataPtr->linearVelocity = this->dataPtr->initialLinearVelocity;
+  this->dataPtr->angularVelocity = this->dataPtr->initialAngularVelocity;
+  msgs::Set(this->dataPtr->targetVel.mutable_linear(),
+      this->dataPtr->initialLinearVelocity);
+  msgs::Set(this->dataPtr->targetVel.mutable_angular(),
+      this->dataPtr->initialAngularVelocity);
+  this->dataPtr->linearVelocities.clear();
+  this->dataPtr->angularVelocities.clear();
+  this->dataPtr->linkVels.clear();
+}
+
 GZ_ADD_PLUGIN(VelocityControl,
                     System,
                     VelocityControl::ISystemConfigure,
                     VelocityControl::ISystemPreUpdate,
-                    VelocityControl::ISystemPostUpdate)
+                    VelocityControl::ISystemPostUpdate,
+                    VelocityControl::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(VelocityControl,
                           "gz::sim::systems::VelocityControl")
