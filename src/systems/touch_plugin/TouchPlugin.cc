@@ -227,9 +227,8 @@ void TouchPluginPrivate::Load(EntityComponentManager &_ecm,
           else
           {
             // Try unscoped name
-            std::string colNameUnscoped =
-                _ecm.Component<components::Name>(colEntity)->Data();
-            if (colName == colNameUnscoped)
+            const auto *nameComp = _ecm.Component<components::Name>(colEntity);
+            if (nameComp && colName == nameComp->Data())
             {
               colFound = true;
             }
