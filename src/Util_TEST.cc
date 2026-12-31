@@ -15,6 +15,7 @@
  *
 */
 
+#include <cmath>
 #include <string>
 #include <cstdlib>
 #include <ctime>
@@ -1308,6 +1309,62 @@ TEST_F(UtilTest, TransformAxisAlignedBoxFrame)
   transform.Pos() = randomVector3d(150);
   aabExp = aabExp + transform.Pos();
   EXPECT_EQ(aabExp, transformAxisAlignedBox(aab, transform));
+}
+
+/////////////////////////////////////////////////
+TEST_F(UtilTest, TransformAxisAlignedBoxYaw45)
+{
+  const math::AxisAlignedBox box(math::Vector3d(-0.5, -0.5, -0.5),
+      math::Vector3d(0.5, 0.5, 0.5));
+  const math::Pose3d pose(1023, -932, 378, 0, 0, GZ_PI_4);
+  const auto result = transformAxisAlignedBox(box, pose);
+  const double half = std::sqrt(0.5);
+
+  EXPECT_NEAR(1023 - half, result.Min().X(), 1e-10);
+  EXPECT_NEAR(1023 + half, result.Max().X(), 1e-10);
+  EXPECT_NEAR(-932 - half, result.Min().Y(), 1e-10);
+  EXPECT_NEAR(-932 + half, result.Max().Y(), 1e-10);
+  EXPECT_NEAR(377.5, result.Min().Z(), 1e-10);
+  EXPECT_NEAR(378.5, result.Max().Z(), 1e-10);
+}
+
+/////////////////////////////////////////////////
+TEST_F(UtilTest, TransformAxisAlignedBoxRollPitchYaw)
+{
+  const math::AxisAlignedBox box(math::Vector3d(-0.2, -1, -0.3),
+      math::Vector3d(0.6, 0.4, 0.9));
+  const math::Pose3d pose(0.1, 0.2, 0.3, 0.3, 0.4, 0.5);
+  const auto result = transformAxisAlignedBox(box, pose);
+
+  // For R = Rz(0.5) * Ry(0.4) * Rx(0.3), the bounds are R*c + t +/- |R|*h.
+  // c = (0.2, -0.3, 0.3), h = (0.4, 0.7, 0.6), and |R| is elementwise.
+  EXPECT_NEAR(-0.344918191397, result.Min().X(), 1e-10);
+  EXPECT_NEAR(-0.854761787849, result.Min().Y(), 1e-10);
+  EXPECT_NEAR(-0.469820093565, result.Min().Z(), 1e-10);
+  EXPECT_NEAR(1.363350645852, result.Max().X(), 1e-10);
+  EXPECT_NEAR(0.846667310204, result.Max().Y(), 1e-10);
+  EXPECT_NEAR(1.278691381233, result.Max().Z(), 1e-10);
+}
+
+/////////////////////////////////////////////////
+TEST_F(UtilTest, TransformAxisAlignedBoxEmpty)
+{
+  // The two-corner constructor orders the default box's inverted bounds.
+  math::AxisAlignedBox box;
+  const auto result = transformAxisAlignedBox(box, math::Pose3d::Zero);
+  EXPECT_EQ(box.Max(), result.Min());
+  EXPECT_EQ(box.Min(), result.Max());
+
+  // Invert only Y. At 45 degrees the two stored corners both land on Y = 0.
+  // Transforming all eight corners would give Y bounds of +/-sqrt(2).
+  box.Min() = math::Vector3d(-1, 1, -1);
+  box.Max() = math::Vector3d(1, -1, 1);
+  const math::Pose3d pose(0, 0, 0, 0, 0, GZ_PI_4);
+  const auto rotated = transformAxisAlignedBox(box, pose);
+  EXPECT_NEAR(-std::sqrt(2.0), rotated.Min().X(), 1e-10);
+  EXPECT_NEAR(std::sqrt(2.0), rotated.Max().X(), 1e-10);
+  EXPECT_NEAR(0.0, rotated.Min().Y(), 1e-10);
+  EXPECT_NEAR(0.0, rotated.Max().Y(), 1e-10);
 }
 
 /////////////////////////////////////////////////

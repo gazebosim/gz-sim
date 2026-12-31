@@ -15,6 +15,8 @@
  *
  */
 
+#include <cmath>
+
 #include <gtest/gtest.h>
 
 #include <gz/common/Console.hh>
@@ -1170,4 +1172,31 @@ TEST_F(LinkIntegrationTest, AxisAlignedBoxInWorld)
   EXPECT_EQ(-932 - 0.2 + 0.5, aabbInWorld->Max().Y());
   EXPECT_EQ(378 + 0.3 - 0.5, aabbInWorld->Min().Z());
   EXPECT_EQ(378 + 0.3 + 0.5, aabbInWorld->Max().Z());
+}
+
+/////////////////////////////////////////////////
+TEST_F(LinkIntegrationTest, AxisAlignedBoxInRotatedModel)
+{
+  EntityComponentManager ecm;
+  EventManager evm;
+  SdfEntityCreator creator(ecm, evm);
+
+  const auto modelEntity = ecm.CreateEntity();
+  ecm.CreateComponent(modelEntity, components::Model());
+  ecm.CreateComponent(modelEntity,
+      components::Pose(math::Pose3d(1023, -932, 378, 0, 0, GZ_PI_4)));
+
+  const auto linkEntity = ecm.CreateEntity();
+  ecm.CreateComponent(linkEntity, components::Link());
+  ecm.CreateComponent(linkEntity, components::Pose(math::Pose3d::Zero));
+  creator.SetParent(linkEntity, modelEntity);
+  const math::AxisAlignedBox box(math::Vector3d(-0.5, -0.5, -0.5),
+      math::Vector3d(0.5, 0.5, 0.5));
+  ecm.CreateComponent(linkEntity, components::AxisAlignedBox(box));
+
+  const auto result = Link(linkEntity).WorldAxisAlignedBox(ecm);
+  ASSERT_TRUE(result.has_value());
+  const double half = std::sqrt(0.5);
+  EXPECT_NEAR(1023 - half, result->Min().X(), 1e-10);
+  EXPECT_NEAR(1023 + half, result->Max().X(), 1e-10);
 }
