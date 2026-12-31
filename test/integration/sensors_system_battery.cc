@@ -33,6 +33,8 @@
 #include "gz/sim/components/Name.hh"
 
 #include "../helpers/EnvTestFixture.hh"
+#include <gz/msgs/image.pb.h>
+#include <gz/msgs/stringmsg.pb.h>
 
 using namespace gz;
 using namespace sim;

@@ -20,6 +20,7 @@
 #include <chrono>
 #include <thread>
 
+#include <gz/msgs/Utility.hh>
 #include <gz/msgs/boolean.pb.h>
 #include <gz/msgs/empty.pb.h>
 #include <gz/msgs/entity_plugin_v.pb.h>
