@@ -25,6 +25,7 @@
 #include <gz/msgs/pose_v.pb.h>
 #include <gz/msgs/twist.pb.h>
 
+#include <cmath>
 #include <mutex>
 #include <set>
 #include <string>
@@ -941,6 +942,15 @@ void AckermannSteeringPrivate::UpdateVelocity(
 //////////////////////////////////////////////////
 void AckermannSteeringPrivate::OnCmdVel(const msgs::Twist &_msg)
 {
+  // The speed limiter would never recover from a non-finite value
+  if (!std::isfinite(_msg.linear().x()) ||
+      !std::isfinite(_msg.angular().z()))
+  {
+    gzwarn << "AckermannSteering ignoring a non-finite velocity command."
+           << std::endl;
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(this->mutex);
   this->targetVel = _msg;
 }
@@ -1005,6 +1015,14 @@ void AckermannSteeringPrivate::UpdateAngle(
 //////////////////////////////////////////////////
 void AckermannSteeringPrivate::OnCmdAng(const msgs::Double &_msg)
 {
+  // The speed limiter would never recover from a non-finite value
+  if (!std::isfinite(_msg.data()))
+  {
+    gzwarn << "AckermannSteering ignoring a non-finite steering angle command."
+           << std::endl;
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(this->mutex);
   this->targetAng = _msg.data();
 }
@@ -1020,7 +1038,16 @@ void AckermannSteeringPrivate::OnActuatorAng(const msgs::Actuators &_msg)
     return;
   }
 
-  this->targetAng = static_cast<double>(_msg.position(this->actuatorNumber));
+  const double angle = _msg.position(this->actuatorNumber);
+  // The speed limiter would never recover from a non-finite value
+  if (!std::isfinite(angle))
+  {
+    gzwarn << "AckermannSteering ignoring a non-finite steering angle command."
+           << std::endl;
+    return;
+  }
+
+  this->targetAng = angle;
 }
 
 GZ_ADD_PLUGIN(AckermannSteering,

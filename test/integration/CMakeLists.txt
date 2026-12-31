@@ -72,6 +72,7 @@ set(tests
   navsat_system.cc
   nested_model_physics.cc
   network_handshake.cc
+  non_finite_cmd.cc
   odometry_publisher.cc
   particle_emitter.cc
   perfect_comms.cc

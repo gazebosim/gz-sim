@@ -25,6 +25,7 @@
 #include <gz/msgs/twist.pb.h>
 #include <gz/msgs/vector3d.pb.h>
 
+#include <cmath>
 #include <limits>
 #include <map>
 #include <mutex>
@@ -841,6 +842,15 @@ void TrackedVehiclePrivate::UpdateVelocity(
 //////////////////////////////////////////////////
 void TrackedVehiclePrivate::OnCmdVel(const msgs::Twist &_msg)
 {
+  // The speed limiter would never recover from a non-finite value
+  if (!std::isfinite(_msg.linear().x()) ||
+      !std::isfinite(_msg.angular().z()))
+  {
+    gzwarn << "TrackedVehicle ignoring a non-finite velocity command."
+           << std::endl;
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(this->mutex);
   this->targetVel = _msg;
   this->hasNewCommand = true;
@@ -850,6 +860,14 @@ void TrackedVehiclePrivate::OnCmdVel(const msgs::Twist &_msg)
 void TrackedVehiclePrivate::OnSteeringEfficiency(
   const msgs::Double& _msg)
 {
+  // The track velocities are divided by the steering efficiency
+  if (!std::isfinite(_msg.data()) || _msg.data() <= 0)
+  {
+    gzwarn << "TrackedVehicle ignoring steering efficiency [" << _msg.data()
+           << "]. It has to be positive and finite." << std::endl;
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(this->mutex);
   this->steeringEfficiency = _msg.data();
   this->hasNewCommand = true;

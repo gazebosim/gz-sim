@@ -17,6 +17,7 @@
 
 #include "TrackController.hh"
 
+#include <cmath>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -750,6 +751,14 @@ void TrackControllerPrivate::RegisterCollision(EntityComponentManager& _ecm,
 //////////////////////////////////////////////////
 void TrackControllerPrivate::OnCmdVel(const msgs::Double& _msg)
 {
+  // The speed limiter would never recover from a non-finite value
+  if (!std::isfinite(_msg.data()))
+  {
+    gzwarn << "TrackController ignoring a non-finite velocity command."
+           << std::endl;
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(this->cmdMutex);
   this->velocity = _msg.data();
   this->hasNewCommand = true;
