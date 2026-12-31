@@ -27,14 +27,45 @@
 // always pull in this object file whenever Factory::Instance() is referenced.
 #define GZ_SIM_COMPONENT_DEFINITION_TU
 
+#include <cstdint>
+#include <unordered_map>
+
 #include "gz/sim/components/Factory.hh"
 
 #include "gz/sim/components/components.hh"
 
 using Factory = gz::sim::components::Factory;
 
+namespace
+{
+std::unordered_map<gz::sim::ComponentTypeId, uint32_t> &TraitFlagsMap()
+{
+  static gz::utils::NeverDestroyed<
+      std::unordered_map<gz::sim::ComponentTypeId, uint32_t>> flags;
+  return flags.Access();
+}
+}  // namespace
+
 Factory *Factory::Instance()
 {
   static gz::utils::NeverDestroyed<Factory> instance;
   return &instance.Access();
+}
+
+void Factory::SetTraitFlags(ComponentTypeId _typeId, uint32_t _flags)
+{
+  auto &flags = TraitFlagsMap();
+  if (_flags != 0u)
+    flags[_typeId] = _flags;
+  else if (!flags.empty())
+    flags.erase(_typeId);
+}
+
+uint32_t Factory::TraitFlags(ComponentTypeId _typeId)
+{
+  const auto &flags = TraitFlagsMap();
+  if (flags.empty())
+    return 0u;
+  auto it = flags.find(_typeId);
+  return it != flags.end() ? it->second : 0u;
 }

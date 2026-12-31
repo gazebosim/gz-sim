@@ -91,6 +91,26 @@ GZ_SIM_REGISTER_COMPONENT("gz_sim_components.CustomMsg", CustomMsg)
 using DeclareOnly = components::Component<int, class DeclareOnlyTag>;
 GZ_SIM_DECLARE_COMPONENT("gz_sim_components.DeclareOnly", DeclareOnly)
 
+using PrivateComp = components::Component<
+    int, components::Tag<class PrivateCompTag, components::PrivateTag>>;
+GZ_SIM_REGISTER_COMPONENT("gz_sim_components.PrivateComp", PrivateComp)
+
+using NoSerializeTraitComp = components::Component<
+    int, components::Tag<class NoSerializeTraitTag, components::NoSerialize>>;
+GZ_SIM_REGISTER_COMPONENT("gz_sim_components.NoSerializeTraitComp",
+    NoSerializeTraitComp)
+
+using NoCloneTraitComp = components::Component<
+    int, components::Tag<class NoCloneTraitTag, components::NoClone>>;
+GZ_SIM_REGISTER_COMPONENT("gz_sim_components.NoCloneTraitComp",
+    NoCloneTraitComp)
+
+using PrivateNoDataComp = components::Component<
+    components::NoData,
+    components::Tag<class PrivateNoDataTag, components::PrivateTag>>;
+GZ_SIM_REGISTER_COMPONENT("gz_sim_components.PrivateNoDataComp",
+    PrivateNoDataComp)
+
 //////////////////////////////////////////////////
 class ComponentTest : public InternalFixture<::testing::Test>
 {
@@ -113,6 +133,54 @@ TEST_F(ComponentTest, DeclareOnlyMacro)
 
   // GZ_SIM_DECLARE_COMPONENT alone must not register with the Factory.
   EXPECT_FALSE(components::Factory::Instance()->HasType(DeclareOnly::typeId));
+}
+
+/////////////////////////////////////////////////
+template <typename CompT>
+void ExpectComponentTraits(bool _expectPrivate, bool _expectNoSerialize,
+    bool _expectNoClone)
+{
+  auto *factory = components::Factory::Instance();
+  EXPECT_TRUE(factory->HasType(CompT::typeId));
+  EXPECT_EQ(_expectPrivate, CompT::template HasTrait<components::PrivateTag>());
+  EXPECT_EQ(_expectNoSerialize,
+      CompT::template HasTrait<components::NoSerialize>());
+  EXPECT_EQ(_expectNoClone, CompT::template HasTrait<components::NoClone>());
+  EXPECT_EQ(_expectPrivate,
+      factory->HasTrait<components::PrivateTag>(CompT::typeId));
+  EXPECT_EQ(_expectNoSerialize,
+      factory->HasTrait<components::NoSerialize>(CompT::typeId));
+  EXPECT_EQ(_expectNoClone,
+      factory->HasTrait<components::NoClone>(CompT::typeId));
+}
+
+/////////////////////////////////////////////////
+TEST_F(ComponentTest, ComponentTraits)
+{
+  ExpectComponentTraits<CustomString>(false, false, false);
+  ExpectComponentTraits<PrivateComp>(true, true, true);
+  ExpectComponentTraits<PrivateNoDataComp>(true, true, true);
+  ExpectComponentTraits<NoSerializeTraitComp>(false, true, false);
+  ExpectComponentTraits<NoCloneTraitComp>(false, false, true);
+
+  // Traits are ECM policies; Component's own methods remain unaffected.
+  PrivateComp privComp(42);
+  EXPECT_NE(nullptr, privComp.Clone());
+  std::ostringstream out;
+  privComp.Serialize(out);
+  EXPECT_EQ("42", out.str());
+  std::istringstream in("99");
+  privComp.Deserialize(in);
+  EXPECT_EQ(99, privComp.Data());
+
+  PrivateNoDataComp privNoData;
+  EXPECT_NE(nullptr, privNoData.Clone());
+
+  NoCloneTraitComp noCloneComp(77);
+  EXPECT_NE(nullptr, noCloneComp.Clone());
+  EXPECT_NE(nullptr,
+      components::Factory::Instance()->New(NoCloneTraitComp::typeId,
+          &noCloneComp));
 }
 
 /////////////////////////////////////////////////

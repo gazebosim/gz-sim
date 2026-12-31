@@ -98,6 +98,26 @@ struct Custom
 using CustomComponent = Component<Custom, class CustomTag>;
 GZ_SIM_REGISTER_COMPONENT("gz_sim_components.CustomComponent",
     CustomComponent)
+
+using PrivateIntComponent =
+    Component<int, Tag<class PrivateIntComponentTag, PrivateTag>>;
+GZ_SIM_REGISTER_COMPONENT("gz_sim_components.PrivateIntComponent",
+    PrivateIntComponent)
+
+using PrivateTagComponent =
+    Component<NoData, Tag<class PrivateTagComponentTag, PrivateTag>>;
+GZ_SIM_REGISTER_COMPONENT("gz_sim_components.PrivateTagComponent",
+    PrivateTagComponent)
+
+using NoSerializeIntComponent =
+    Component<int, Tag<class NoSerializeIntComponentTag, NoSerialize>>;
+GZ_SIM_REGISTER_COMPONENT("gz_sim_components.NoSerializeIntComponent",
+    NoSerializeIntComponent)
+
+using NoCloneIntComponent =
+    Component<int, Tag<class NoCloneIntComponentTag, NoClone>>;
+GZ_SIM_REGISTER_COMPONENT("gz_sim_components.NoCloneIntComponent",
+    NoCloneIntComponent)
 }
 }
 }
@@ -3989,6 +4009,166 @@ TEST_P(EntityComponentManagerFixture, EachRuntimeTypedRejectsInternalTypes)
         return true;
       }));
   EXPECT_EQ(1, calls);
+}
+
+/////////////////////////////////////////////////
+TEST_P(EntityComponentManagerFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ComponentTraits))
+{
+  Entity e1 = manager.CreateEntity();
+  Entity e2 = manager.CreateEntity();
+  EXPECT_TRUE(manager.SetParentEntity(e2, e1));
+
+  manager.CreateComponent(e1, IntComponent(100));
+  manager.CreateComponent(e1, NoSerializeIntComponent(200));
+  manager.CreateComponent(e1, NoCloneIntComponent(300));
+  manager.CreateComponent(e1, PrivateIntComponent(10));
+  manager.CreateComponent(e1, PrivateTagComponent());
+  manager.CreateComponent(e2, IntComponent(400));
+  manager.CreateComponent(e2, PrivateIntComponent(20));
+
+  // All trait-annotated components are registered in Factory and appear in
+  // ComponentTypes().
+  auto types = manager.ComponentTypes(e1);
+  EXPECT_EQ(1u, types.count(IntComponent::typeId));
+  EXPECT_EQ(1u, types.count(NoSerializeIntComponent::typeId));
+  EXPECT_EQ(1u, types.count(NoCloneIntComponent::typeId));
+  EXPECT_EQ(1u, types.count(PrivateIntComponent::typeId));
+  EXPECT_EQ(1u, types.count(PrivateTagComponent::typeId));
+
+  // NoSerialize / PrivateTag components must not trigger change tracking.
+  manager.RunClearNewlyCreatedEntities();
+  manager.RunSetAllComponentsUnchanged();
+  EXPECT_TRUE(manager.SetComponentData<NoSerializeIntComponent>(e1, 201));
+  EXPECT_TRUE(manager.SetComponentData<PrivateIntComponent>(e1, 15));
+  manager.SetChanged(e1, NoSerializeIntComponent::typeId,
+      ComponentState::OneTimeChange);
+  manager.SetChanged(e1, PrivateIntComponent::typeId,
+      ComponentState::PeriodicChange);
+  EXPECT_FALSE(manager.HasOneTimeComponentChanges());
+  EXPECT_FALSE(manager.HasPeriodicComponentChanges());
+  EXPECT_EQ(0, manager.ChangedState().entities_size());
+
+  // State() (both overloads) skips NoSerialize and PrivateTag components.
+  auto stateMsg = manager.State();
+  EntityCompMgrTest stateTargetMgr;
+  stateTargetMgr.SetState(stateMsg);
+  EXPECT_NE(nullptr, stateTargetMgr.Component<IntComponent>(e1));
+  EXPECT_EQ(nullptr, stateTargetMgr.Component<NoSerializeIntComponent>(e1));
+  EXPECT_NE(nullptr, stateTargetMgr.Component<NoCloneIntComponent>(e1));
+  EXPECT_EQ(nullptr, stateTargetMgr.Component<PrivateIntComponent>(e1));
+  EXPECT_EQ(nullptr, stateTargetMgr.Component<PrivateTagComponent>(e1));
+
+  msgs::SerializedStateMap stateMapMsg;
+  manager.State(stateMapMsg, {}, {}, true);
+  EntityCompMgrTest stateMapTargetMgr;
+  stateMapTargetMgr.SetState(stateMapMsg);
+  EXPECT_NE(nullptr, stateMapTargetMgr.Component<IntComponent>(e1));
+  EXPECT_EQ(nullptr, stateMapTargetMgr.Component<NoSerializeIntComponent>(e1));
+  EXPECT_NE(nullptr, stateMapTargetMgr.Component<NoCloneIntComponent>(e1));
+  EXPECT_EQ(nullptr, stateMapTargetMgr.Component<PrivateIntComponent>(e1));
+  EXPECT_EQ(nullptr, stateMapTargetMgr.Component<PrivateTagComponent>(e1));
+
+  // CopyFrom() skips NoClone and PrivateTag components.
+  EntityCompMgrTest copyMgr;
+  copyMgr.CopyFrom(manager);
+  EXPECT_NE(nullptr, copyMgr.Component<IntComponent>(e1));
+  EXPECT_NE(nullptr, copyMgr.Component<NoSerializeIntComponent>(e1));
+  EXPECT_EQ(nullptr, copyMgr.Component<NoCloneIntComponent>(e1));
+  EXPECT_EQ(nullptr, copyMgr.Component<PrivateIntComponent>(e1));
+  EXPECT_EQ(nullptr, copyMgr.Component<PrivateTagComponent>(e1));
+
+  // Clone() skips NoClone and PrivateTag components on parent and child.
+  Entity cloned = manager.Clone(e1, kNullEntity, "e1_clone", true);
+  ASSERT_NE(kNullEntity, cloned);
+  auto clonedChildren = manager.ChildrenByComponents(cloned, IntComponent(400));
+  ASSERT_EQ(1u, clonedChildren.size());
+  Entity clonedChild = clonedChildren.front();
+  EXPECT_NE(nullptr, manager.Component<IntComponent>(cloned));
+  EXPECT_NE(nullptr, manager.Component<NoSerializeIntComponent>(cloned));
+  EXPECT_EQ(201, manager.Component<NoSerializeIntComponent>(cloned)->Data());
+  EXPECT_EQ(nullptr, manager.Component<NoCloneIntComponent>(cloned));
+  EXPECT_EQ(nullptr, manager.Component<PrivateIntComponent>(cloned));
+  EXPECT_EQ(nullptr, manager.Component<PrivateTagComponent>(cloned));
+  EXPECT_NE(nullptr, manager.Component<IntComponent>(clonedChild));
+  EXPECT_EQ(nullptr, manager.Component<PrivateIntComponent>(clonedChild));
+
+  // RemoveComponent() on NoSerialize / PrivateTag must not mark removed.
+  manager.RunClearRemovedComponents();
+  manager.RunSetAllComponentsUnchanged();
+  EXPECT_TRUE(manager.RemoveComponent<NoSerializeIntComponent>(e1));
+  EXPECT_TRUE(manager.RemoveComponent<PrivateTagComponent>(e1));
+  EXPECT_EQ(nullptr, manager.Component<PrivateTagComponent>(e1));
+  EXPECT_FALSE(manager.HasRemovedComponents());
+  EXPECT_FALSE(manager.HasOneTimeComponentChanges());
+
+  // RemoveComponent() on NoClone (serializable) still marks removed.
+  EXPECT_TRUE(manager.RemoveComponent<NoCloneIntComponent>(e1));
+  EXPECT_TRUE(manager.HasRemovedComponents());
+}
+
+/////////////////////////////////////////////////
+// TODO(luca-della-vedova) Remove this EnTT-specific test once
+// https://github.com/skypjack/entt/pull/1361 is merged and released, the
+// vendored EnTT copy is updated, and the entt::type_hash<basic_group>
+// specialization is removed from detail/EntityComponentManager.hh.
+TEST_P(EntityComponentManagerFixture, EnttGroupIdUsesComponentTypeHash)
+{
+  using StorageA = entt::basic_storage<PrivateIntComponent, Entity>;
+  using StorageB = entt::basic_storage<IntComponent, Entity>;
+  using GroupMutable = entt::basic_group<
+      entt::owned_t<>, entt::get_t<StorageA, StorageB>, entt::exclude_t<>>;
+  using GroupConst = entt::basic_group<
+      entt::owned_t<>,
+      entt::get_t<const StorageA, const StorageB>,
+      entt::exclude_t<>>;
+
+  // Compute expected FNV-1a hash from Component::typeId values.
+  using params = entt::internal::fnv_1a_params<>;
+  entt::id_type expected = params::offset;
+  auto mix = [&expected](const entt::id_type _hash)
+  {
+    for (std::size_t pos = 0; pos < sizeof(entt::id_type); ++pos)
+    {
+      expected = (expected ^ static_cast<entt::id_type>(
+          (_hash >> (pos * 8u)) & 0xFFu)) * params::prime;
+    }
+  };
+  mix(0u);
+  mix(2u);
+  mix(PrivateIntComponent::typeId);
+  mix(IntComponent::typeId);
+  mix(0u);
+
+  EXPECT_EQ(expected, GroupMutable::group_id());
+  EXPECT_EQ(expected, GroupConst::group_id());
+
+  // Verify multi-component Each() works before and after group creation.
+  Entity e1 = manager.CreateEntity();
+  manager.CreateComponent(e1, PrivateIntComponent(42));
+  manager.CreateComponent(e1, IntComponent(7));
+
+  int sumBefore = 0;
+  manager.Each<PrivateIntComponent, IntComponent>(
+      [&](const Entity &, const PrivateIntComponent *_p,
+          const IntComponent *_i)
+      {
+        sumBefore += _p->Data() + _i->Data();
+        return true;
+      });
+  EXPECT_EQ(49, sumBefore);
+
+  manager.CreatePendingGroups();
+
+  int sumAfter = 0;
+  manager.Each<PrivateIntComponent, IntComponent>(
+      [&](const Entity &, const PrivateIntComponent *_p,
+          const IntComponent *_i)
+      {
+        sumAfter += _p->Data() + _i->Data();
+        return true;
+      });
+  EXPECT_EQ(49, sumAfter);
 }
 
 // Run multiple times. We want to make sure that static globals don't cause
