@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,7 @@
 #include "gz/sim/components/ExternalWorldWrenchCmd.hh"
 #include "gz/sim/components/JointAxis.hh"
 #include "gz/sim/components/Pose.hh"
+#include "gz/sim/components/ThrusterCmd.hh"
 
 #include "test_config.hh"
 #include "../helpers/EnvTestFixture.hh"
@@ -652,6 +654,260 @@ TEST_F(ThrusterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ThrustCoefficient))
 
   // Tolerance is high because the joint command disturbs the vehicle body
   this->TestWorld(world, ns, topic, 1, 950, 0.25, 1e-2, 0.2, 0.9, 0.01, true);
+}
+
+/////////////////////////////////////////////////
+// The propeller should keep the commanded speed while the thrust coefficient
+// changes.
+TEST_F(ThrusterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(AngVelCmdCoefficient))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(R"(
+<sdf version="1.9">
+  <world name="thruster_ang_vel_cmd_coefficient">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>0</real_time_factor>
+    </physics>
+    <gravity>0 0 0</gravity>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <model name="sub">
+      <link name="body">
+        <inertial>
+          <mass>100</mass>
+          <inertia>
+            <ixx>1.125</ixx>
+            <iyy>33.89</iyy>
+            <izz>33.89</izz>
+          </inertia>
+        </inertial>
+      </link>
+      <link name="propeller">
+        <pose>-1.05 0 0 0 0 0</pose>
+        <inertial>
+          <mass>0.1</mass>
+          <inertia>
+            <ixx>0.000354167</ixx>
+            <iyy>0.000021667</iyy>
+            <izz>0.000334167</izz>
+          </inertia>
+        </inertial>
+      </link>
+      <joint name="propeller_joint" type="revolute">
+        <parent>body</parent>
+        <child>propeller</child>
+        <axis>
+          <xyz>1 0 0</xyz>
+          <limit>
+            <lower>-1e+12</lower>
+            <upper>1e+12</upper>
+            <effort>1e6</effort>
+            <velocity>1e6</velocity>
+          </limit>
+        </axis>
+      </joint>
+      <plugin filename="gz-sim-thruster-system"
+              name="gz::sim::systems::Thruster">
+        <joint_name>propeller_joint</joint_name>
+        <use_angvel_cmd>true</use_angvel_cmd>
+        <velocity_control>true</velocity_control>
+        <fluid_density>1000</fluid_density>
+        <propeller_diameter>0.2</propeller_diameter>
+        <wake_fraction>0.2</wake_fraction>
+        <alpha_1>0.8</alpha_1>
+        <alpha_2>-0.4</alpha_2>
+      </plugin>
+    </model>
+  </world>
+</sdf>)");
+
+  for (const double angVelCmd : {10.0, -10.0})  // rad/s
+  {
+    Link propeller;
+    double thrust{0.0};
+    double propellerSpeed{0.0};
+    double vehicleSpeed{0.0};
+    TestFixture fixture(serverConfig);
+    fixture.OnConfigure([&](const Entity &_worldEntity,
+        const std::shared_ptr<const sdf::Element> &,
+        EntityComponentManager &_ecm, EventManager &)
+    {
+      const World world(_worldEntity);
+      const auto modelEntity = world.ModelByName(_ecm, "sub");
+      ASSERT_NE(modelEntity, kNullEntity);
+      const Model model(modelEntity);
+      const auto propellerEntity = model.LinkByName(_ecm, "propeller");
+      ASSERT_NE(propellerEntity, kNullEntity);
+      propeller = Link(propellerEntity);
+      propeller.EnableVelocityChecks(_ecm);
+    });
+    fixture.OnPreUpdate([&](const UpdateInfo &, EntityComponentManager &_ecm)
+    {
+      // The thruster system runs before this hook, and physics clears the
+      // wrench after it.
+      const auto wrench = _ecm.Component<components::ExternalWorldWrenchCmd>(
+          propeller.Entity());
+      thrust = wrench ? wrench->Data().force().x() : 0.0;
+    });
+    fixture.OnPostUpdate([&](const UpdateInfo &,
+        const EntityComponentManager &_ecm)
+    {
+      const auto angularVelocity = propeller.WorldAngularVelocity(_ecm);
+      ASSERT_TRUE(angularVelocity);
+      propellerSpeed = angularVelocity->X();
+      const auto linearVelocity = propeller.WorldLinearVelocity(_ecm);
+      ASSERT_TRUE(linearVelocity);
+      vehicleSpeed = linearVelocity->X();
+    });
+    fixture.Finalize();
+
+    transport::Node node;
+    auto pub = node.Advertise<msgs::Double>(
+        "/model/sub/joint/propeller_joint/cmd_vel");
+    ASSERT_TRUE(transport::waitUntil([&]
+    {
+      return pub.HasConnections();
+    }, std::chrono::seconds(3), std::chrono::milliseconds(100)));
+
+    msgs::Double msg;
+    msg.set_data(angVelCmd);
+    ASSERT_TRUE(pub.Publish(msg));
+
+    // The command arrives asynchronously, so step until it takes effect.
+    const int maxSteps{5000};
+    int steps{0};
+    for (; math::equal(thrust, 0.0) && steps < maxSteps; ++steps)
+      fixture.Server()->Run(true, 1, false);
+    ASSERT_LT(steps, maxSteps);
+
+    // Same equations as the thruster system, with the values from the world.
+    // See Thor I Fossen's  "Guidance and Control of ocean vehicles" p. 95, 246
+    auto expectedThrust = [&](double _vehicleSpeed)
+    {
+      const double thrustCoefficient =
+          0.8 - 0.4 * (1 - 0.2) * _vehicleSpeed / (angVelCmd * 0.2);
+      return thrustCoefficient * 1000 * std::pow(0.2, 4) *
+          std::abs(angVelCmd) * angVelCmd;
+    };
+
+    for (int i = 1; i <= 20; ++i)
+    {
+      fixture.Server()->Run(true, 100, false);
+      EXPECT_NEAR(angVelCmd, propellerSpeed, 0.1)
+          << angVelCmd << " rad/s, " << i * 100 << " steps";
+      EXPECT_NEAR(expectedThrust(vehicleSpeed), thrust, 0.5)
+          << angVelCmd << " rad/s, " << i * 100 << " steps";
+    }
+
+    // Make sure the vehicle got fast enough to change the thrust coefficient.
+    EXPECT_LT(std::abs(expectedThrust(vehicleSpeed)),
+        0.75 * std::abs(expectedThrust(0.0)));
+  }
+}
+
+/////////////////////////////////////////////////
+// Commands written to the component should take effect on the next step.
+TEST_F(ThrusterTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ThrusterCmdComponent))
+{
+  for (const bool useAngVelCmd : {false, true})
+  {
+    const std::string world =
+        useAngVelCmd ? "thruster_ang_vel_cmd.sdf" : "thruster_pid.sdf";
+    const std::string topic = useAngVelCmd ?
+        "/model/custom/joint/propeller_joint/cmd_vel" :
+        "/model/sub/joint/propeller_joint/cmd_thrust";
+    SCOPED_TRACE(world);
+
+    auto expectedThrust = [&](double _cmd)
+    {
+      return useAngVelCmd ?
+          0.005 * 950 * std::pow(0.2, 4) * _cmd * _cmd : _cmd;
+    };
+
+    ServerConfig serverConfig;
+    serverConfig.SetSdfFile(common::joinPaths(
+        std::string(PROJECT_SOURCE_PATH), "test", "worlds", world));
+
+    Entity jointEntity{kNullEntity};
+    Entity propellerEntity{kNullEntity};
+    std::optional<double> cmd;
+    double thrust{0.0};
+    TestFixture fixture(serverConfig);
+    fixture.OnConfigure([&](const Entity &_worldEntity,
+        const std::shared_ptr<const sdf::Element> &,
+        EntityComponentManager &_ecm, EventManager &)
+    {
+      const Model model(World(_worldEntity).ModelByName(_ecm, "sub"));
+      jointEntity = model.JointByName(_ecm, "propeller_joint");
+      ASSERT_NE(jointEntity, kNullEntity);
+      propellerEntity = model.LinkByName(_ecm, "propeller");
+      ASSERT_NE(propellerEntity, kNullEntity);
+    });
+    fixture.OnPreUpdate([&](const UpdateInfo &, EntityComponentManager &_ecm)
+    {
+      const auto wrench = _ecm.Component<components::ExternalWorldWrenchCmd>(
+          propellerEntity);
+      thrust = wrench ? msgs::Convert(wrench->Data().force()).Length() : 0.0;
+
+      if (cmd)
+      {
+        // The thruster system runs before this hook, so it reads this on the
+        // next step.
+        _ecm.SetComponentData<components::ThrusterCmd>(jointEntity, *cmd);
+        cmd.reset();
+      }
+    });
+    fixture.Finalize();
+
+    const double tol{1e-6};
+    cmd = 100.0;
+    fixture.Server()->Run(true, 1, false);
+    EXPECT_NEAR(0.0, thrust, tol);
+    fixture.Server()->Run(true, 1, false);
+    EXPECT_NEAR(expectedThrust(100.0), thrust, tol);
+    fixture.Server()->Run(true, 100, false);
+    EXPECT_NEAR(expectedThrust(100.0), thrust, tol);
+
+    const double maxCmd{300.0};
+    cmd = 5000.0;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(expectedThrust(maxCmd), thrust, tol);
+
+    transport::Node node;
+    auto pub = node.Advertise<msgs::Double>(topic);
+    ASSERT_TRUE(transport::waitUntil([&]
+    {
+      return pub.HasConnections();
+    }, std::chrono::seconds(3), std::chrono::milliseconds(100)));
+
+    msgs::Double msg;
+    msg.set_data(50.0);
+    ASSERT_TRUE(pub.Publish(msg));
+    const int maxSteps{5000};
+    int steps{0};
+    for (; !math::equal(expectedThrust(50.0), thrust, tol) && steps < maxSteps;
+         ++steps)
+    {
+      fixture.Server()->Run(true, 1, false);
+    }
+    ASSERT_LT(steps, maxSteps);
+
+    cmd = 20.0;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(expectedThrust(20.0), thrust, tol);
+    fixture.Server()->Run(true, 100, false);
+    EXPECT_NEAR(expectedThrust(20.0), thrust, tol);
+
+    cmd = math::NAN_D;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(0.0, thrust, tol);
+    cmd = 100.0;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(expectedThrust(100.0), thrust, tol);
+    cmd = 0.0;
+    fixture.Server()->Run(true, 2, false);
+    EXPECT_NEAR(0.0, thrust, tol);
+  }
 }
 
 /////////////////////////////////////////////////
