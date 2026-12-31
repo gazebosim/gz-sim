@@ -34,7 +34,6 @@
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
-#include "../helpers/Relay.hh"
 
 #define tol 10e-4
 
@@ -59,44 +58,35 @@ class HaltMotionTest : public InternalFixture<::testing::TestWithParam<int>>
     EXPECT_FALSE(server.Running());
     EXPECT_FALSE(*server.Running(0));
 
-    // Create a system that records the vehicle poses
-    test::Relay testSystem;
+    // Find the vehicle and add the halt motion component, disabled for now
+    Entity vehicle{kNullEntity};
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      const auto vehicles = ecm->EntitiesByComponents(
+        components::Model(), components::Name("vehicle"));
+      ASSERT_EQ(1u, vehicles.size());
+      vehicle = vehicles.front();
+      ecm->CreateComponent(vehicle, components::HaltMotion(false));
+    }
 
+    // Step one iteration at a time and record the vehicle pose after each
     std::vector<math::Pose3d> poses;
-    testSystem.OnPostUpdate([&poses](const sim::UpdateInfo &,
-      const sim::EntityComponentManager &_ecm)
+    auto runAndRecordPoses = [&](std::size_t _iterations)
+    {
+      for (std::size_t i = 0; i < _iterations; ++i)
       {
-        auto id = _ecm.EntityByComponents(
-          components::Model(),
-          components::Name("vehicle"));
-        EXPECT_NE(kNullEntity, id);
-
-        auto poseComp = _ecm.Component<components::Pose>(id);
+        ASSERT_TRUE(server.Run(true, 1, false));
+        auto ecm = server.EcmScope();
+        ASSERT_TRUE(ecm.Valid());
+        auto poseComp = ecm->Component<components::Pose>(vehicle);
         ASSERT_NE(nullptr, poseComp);
-
         poses.push_back(poseComp->Data());
-      });
-    testSystem.OnPreUpdate([&poses](const sim::UpdateInfo &,
-      sim::EntityComponentManager & _ecm)
-      {
-        auto model = _ecm.EntityByComponents(
-          components::Model(),
-          components::Name("vehicle"));;
-        EXPECT_NE(kNullEntity, model);
-        if (!_ecm.Component<components::HaltMotion>(model))
-        {
-          _ecm.CreateComponent(model, components::HaltMotion(false));
-        }
-        if (poses.size() == 4000u &&
-            !_ecm.Component<components::HaltMotion>(model)->Data())
-        {
-          _ecm.Component<components::HaltMotion>(model)->Data() = true;
-        }
-      });
-    server.AddSystem(testSystem.systemPtr);
+      }
+    };
 
     // Run server and check that vehicle didn't move
-    server.Run(true, 1000, false);
+    runAndRecordPoses(1000);
 
     EXPECT_EQ(1000u, poses.size());
 
@@ -118,7 +108,7 @@ class HaltMotionTest : public InternalFixture<::testing::TestWithParam<int>>
               math::Vector3d(0.0, 0, 0));
     pub.Publish(msg);
 
-    server.Run(true, 1000, false);
+    runAndRecordPoses(1000);
 
     msgs::Set(msg.mutable_linear(),
               math::Vector3d(0, 0, 0));
@@ -126,12 +116,21 @@ class HaltMotionTest : public InternalFixture<::testing::TestWithParam<int>>
               math::Vector3d(0.0, 0, 0));
     pub.Publish(msg);
 
-    server.Run(true, 2000, false);
+    runAndRecordPoses(2000);
 
     // Poses for 4s
     ASSERT_EQ(4000u, poses.size());
 
-    server.Run(true, 1000, false);
+    // Halt the vehicle's motion
+    {
+      auto ecm = server.EcmScope();
+      ASSERT_TRUE(ecm.Valid());
+      auto haltMotionComp = ecm->Component<components::HaltMotion>(vehicle);
+      ASSERT_NE(nullptr, haltMotionComp);
+      haltMotionComp->Data() = true;
+    }
+
+    runAndRecordPoses(1000);
 
     msgs::Set(msg.mutable_linear(),
               math::Vector3d(desiredLinVel, 0, 0));
@@ -139,7 +138,7 @@ class HaltMotionTest : public InternalFixture<::testing::TestWithParam<int>>
               math::Vector3d(0.0, 0, 0));
     pub.Publish(msg);
 
-    server.Run(true, 4000, false);
+    runAndRecordPoses(4000);
 
     EXPECT_EQ(9000u, poses.size());
 
