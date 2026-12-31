@@ -680,6 +680,49 @@ TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogPaths))
 }
 
 /////////////////////////////////////////////////
+TEST_F(LogSystemTest, RecordAfterFailedStart)
+{
+  this->CreateLogsDir();
+  const auto logFile = common::joinPaths(this->logDir, "state.tlog");
+
+  // A non-empty directory cannot be replaced by the recorder's database.
+  // This also works when the test runs with elevated file permissions.
+  ASSERT_TRUE(common::createDirectories(common::joinPaths(logFile, "child")));
+
+  ServerConfig config;
+  config.SetSdfFile(common::joinPaths(PROJECT_SOURCE_PATH,
+      "test", "worlds", "log_record_dbl_pendulum.sdf"));
+  config.SetUseLogRecord(true);
+  config.SetLogRecordPath(this->logDir);
+  config.SetWaitForAssets(true);
+  {
+    Server server(config);
+    ASSERT_TRUE(common::isDirectory(logFile));
+  }
+
+  // Fix the path and retry in the same process.
+  ASSERT_TRUE(common::removeAll(logFile));
+  {
+    Server server(config);
+    ASSERT_TRUE(server.Run(true, 100, false));
+  }
+
+  ASSERT_TRUE(common::isFile(logFile));
+  {
+    transport::log::Log log;
+    ASSERT_TRUE(log.Open(logFile));
+    auto batch = log.QueryMessages(transport::log::TopicPattern(
+        std::regex(".*/changed_state")));
+    auto iter = batch.begin();
+    ASSERT_NE(batch.end(), iter);
+    msgs::SerializedStateMap state;
+    ASSERT_TRUE(state.ParseFromString(iter->Data()));
+    EXPECT_GT(state.entities_size(), 0);
+  }
+  this->RemoveLogsDir();
+}
+
+/////////////////////////////////////////////////
 TEST_F(LogSystemTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RecordAndPlayback))
 {
   // Create temp directory to store log
