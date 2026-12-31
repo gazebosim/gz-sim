@@ -45,6 +45,7 @@
 
 #include "gz/sim/components/ExternalWorldWrenchCmd.hh"
 #include "gz/sim/components/JointAxis.hh"
+#include "gz/sim/components/Name.hh"
 #include "gz/sim/components/Pose.hh"
 
 #include "test_config.hh"
