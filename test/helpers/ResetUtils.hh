@@ -42,23 +42,33 @@ inline void RunOneUnpausedStep(gz::sim::Server &_server)
 }
 
 /////////////////////////////////////////////////
-/// \brief Request a world reset over transport.
-/// \param[in] _worldName Name of the world to reset.
-inline void RequestWorldReset(const std::string &_worldName)
+/// \brief Send a world control request over transport and wait for the reply.
+/// \param[in] _worldName Name of the world to control.
+/// \param[in] _req Request to send.
+inline void RequestWorldControl(const std::string &_worldName,
+    const gz::msgs::WorldControl &_req)
 {
-  gz::msgs::WorldControl req;
   gz::msgs::Boolean rep;
-  req.mutable_reset()->set_all(true);
   gz::transport::Node node;
 
   constexpr unsigned int timeout = 1000u;
   bool result = false;
   const bool executed = node.Request(
-      "/world/" + _worldName + "/control", req, timeout, rep, result);
+      "/world/" + _worldName + "/control", _req, timeout, rep, result);
 
   ASSERT_TRUE(executed);
   ASSERT_TRUE(result);
   ASSERT_TRUE(rep.data());
+}
+
+/////////////////////////////////////////////////
+/// \brief Request a world reset over transport.
+/// \param[in] _worldName Name of the world to reset.
+inline void RequestWorldReset(const std::string &_worldName)
+{
+  gz::msgs::WorldControl req;
+  req.mutable_reset()->set_all(true);
+  RequestWorldControl(_worldName, req);
 }
 
 /////////////////////////////////////////////////
