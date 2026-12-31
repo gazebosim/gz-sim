@@ -537,6 +537,8 @@ void TrackedVehicle::PreUpdate(const UpdateInfo &_info,
     gzwarn << "Detected jump back in time ["
         << std::chrono::duration_cast<std::chrono::seconds>(_info.dt).count()
         << "s]. Resetting odometry." << std::endl;
+    this->dataPtr->odomLeftWheelPos = 0.0;
+    this->dataPtr->odomRightWheelPos = 0.0;
     this->dataPtr->odom.Init(
       std::chrono::steady_clock::time_point(_info.simTime));
   }
@@ -617,8 +619,8 @@ void TrackedVehicle::PostUpdate(const UpdateInfo &_info,
     const EntityComponentManager &_ecm)
 {
   GZ_PROFILE("TrackedVehicle::PostUpdate");
-  // Nothing left to do if paused.
-  if (_info.paused)
+  // Avoid integrating the negative time step after PreUpdate resets odometry.
+  if (_info.paused || _info.dt < std::chrono::steady_clock::duration::zero())
     return;
 
   this->dataPtr->UpdateVelocity(_info, _ecm);

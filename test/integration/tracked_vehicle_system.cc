@@ -17,7 +17,11 @@
 
 #include <gtest/gtest.h>
 
+#include <mutex>
+
+#include <gz/msgs/boolean.pb.h>
 #include <gz/msgs/double.pb.h>
+#include <gz/msgs/log_playback_control.pb.h>
 #include <gz/msgs/odometry.pb.h>
 #include <gz/msgs/pose.pb.h>
 #include <gz/msgs/twist.pb.h>
@@ -684,6 +688,78 @@ class TrackedVehicleTest : public InternalFixture<::testing::Test>
     poses.clear();
   }
 };
+
+/////////////////////////////////////////////////
+TEST_F(TrackedVehicleTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(OdometryAfterSeek))
+{
+  ServerConfig config;
+  config.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
+      "/test/worlds/tracked_vehicle_simple.sdf");
+  Server server(config);
+
+  std::mutex mutex;
+  bool moving = false;
+  bool seekRequested = false;
+  msgs::Odometry firstAfterSeek;
+  transport::Node node;
+  std::function<void(const msgs::Odometry &)> callback =
+      [&](const msgs::Odometry &_msg)
+      {
+        std::lock_guard<std::mutex> lock(mutex);
+        const auto &stamp = _msg.header().stamp();
+        if (_msg.pose().position().x() > 0.01)
+          moving = true;
+        // Capture the first forward odometry message after seeking.
+        if (seekRequested && !firstAfterSeek.has_header() &&
+            stamp.sec() == 0 && stamp.nsec() > 10000000 &&
+            stamp.nsec() <= 40000000)
+          firstAfterSeek = _msg;
+      };
+  ASSERT_TRUE(node.Subscribe("/model/simple_tracked/odometry", callback));
+  auto pub = node.Advertise<msgs::Twist>("/model/simple_tracked/cmd_vel");
+  ASSERT_TRUE(server.Run(true, 50, false));
+  ASSERT_TRUE(waitUntil(5000, [&] { return pub.HasConnections(); }));
+
+  // Start after the seek target so reversing the time interval cannot
+  // accidentally cancel the distance accumulated while driving.
+  msgs::Twist cmd;
+  cmd.mutable_linear()->set_x(0.5);
+  ASSERT_TRUE(pub.Publish(cmd));
+  ASSERT_TRUE(waitUntil(5000, [&]
+  {
+    server.Run(true, 50, false);
+    std::lock_guard<std::mutex> lock(mutex);
+    return moving;
+  }));
+
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    seekRequested = true;
+  }
+
+  msgs::LogPlaybackControl req;
+  req.mutable_seek()->set_nsec(10000000);
+  msgs::Boolean res;
+  bool result = false;
+  ASSERT_TRUE(node.Request("/world/default/playback/control", req, 5000,
+      res, result));
+  ASSERT_TRUE(result);
+  ASSERT_TRUE(res.data());
+  ASSERT_TRUE(server.Run(true, 50, false));
+  ASSERT_TRUE(waitUntil(5000, [&]
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    return firstAfterSeek.has_header();
+  }));
+
+  std::lock_guard<std::mutex> lock(mutex);
+  const double elapsed =
+      (firstAfterSeek.header().stamp().nsec() - 10000000) * 1e-9;
+  EXPECT_NEAR(0.5 * elapsed,
+      firstAfterSeek.pose().position().x(), 1e-9);
+  EXPECT_NEAR(0.5, firstAfterSeek.twist().linear().x(), 1e-9);
+  EXPECT_NEAR(0.0, firstAfterSeek.twist().angular().z(), 1e-9);
+}
 
 /////////////////////////////////////////////////
 // See https://github.com/gazebosim/gz-sim/issues/1175
