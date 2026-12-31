@@ -38,15 +38,34 @@
 
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Pose.hh"
+#include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/Server.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 #include "../helpers/Subscription.hh"
 
 using namespace gz;
 using namespace sim;
 using namespace std::chrono_literals;
+
+/// \brief Get the current pose of the vehicle.
+/// \param[in] _server Server to read the pose from.
+/// \param[out] _pose Pose of the model named "vehicle_blue".
+void VehiclePose(Server &_server, math::Pose3d &_pose)
+{
+  auto ecm = _server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+
+  auto id = ecm->EntityByComponents(
+    components::Model(),
+    components::Name("vehicle_blue"));
+  ASSERT_NE(kNullEntity, id);
+
+  const auto *poseComp = ecm->Component<components::Pose>(id);
+  ASSERT_NE(nullptr, poseComp);
+
+  _pose = poseComp->Data();
+}
 
 /// \brief Test SwerveDrive system
 class SwerveDriveTest : public InternalFixture<::testing::Test>
@@ -73,33 +92,21 @@ class SwerveDriveTest : public InternalFixture<::testing::Test>
       EXPECT_FALSE(server.Running());
       EXPECT_FALSE(*server.Running(0));
 
-      // Create a system that records the vehicle poses
-      test::Relay testSystem;
+      // Run server one step at a time and check that vehicle didn't move
+      server.Run(true, 1, false);
+      math::Pose3d initialPose;
+      VehiclePose(server, initialPose);
+      if (::testing::Test::HasFatalFailure())
+        return;
 
-      std::vector<math::Pose3d> poses;
-      testSystem.OnPostUpdate([&poses](const UpdateInfo &,
-        const EntityComponentManager &_ecm)
-        {
-          auto id = _ecm.EntityByComponents(
-            components::Model(),
-            components::Name("vehicle_blue"));
-          EXPECT_NE(kNullEntity, id);
-
-          auto poseComp = _ecm.Component<components::Pose>(id);
-          ASSERT_NE(nullptr, poseComp);
-
-          poses.push_back(poseComp->Data());
-        });
-      server.AddSystem(testSystem.systemPtr);
-
-      // Run server and check that vehicle didn't move
-      server.Run(true, 1000, false);
-
-      EXPECT_EQ(1000u, poses.size());
-
-      for (const auto &pose : poses)
+      for (unsigned int i = 1; i < 1000; ++i)
       {
-        EXPECT_EQ(poses[0], pose);
+        server.Run(true, 1, false);
+        math::Pose3d pose;
+        VehiclePose(server, pose);
+        if (::testing::Test::HasFatalFailure())
+          return;
+        EXPECT_EQ(initialPose, pose) << "iteration " << i + 1;
       }
 
       //  Publish command and check that vehicle moved
@@ -113,7 +120,6 @@ class SwerveDriveTest : public InternalFixture<::testing::Test>
 
       // Avoid wheel slip by limiting acceleration (1 m/s^2)
       // and max velocity (0.5 m/s).
-      test::Relay velocityRamp;
       double desiredLinVelX = fb_component;
       double desiredLinVelY = lr_component;
       double desiredAngVel  = yaw_component;
@@ -124,10 +130,22 @@ class SwerveDriveTest : public InternalFixture<::testing::Test>
 
       pub.Publish(msg);
 
-      server.Run(true, 3000, false);
+      // Stop at iteration 1021, near the first odometry message, to compare
+      // the model pose with it.
+      server.Run(true, 21, false);
+      math::Pose3d firstOdomModelPose;
+      VehiclePose(server, firstOdomModelPose);
+      if (::testing::Test::HasFatalFailure())
+        return;
 
-      // Poses for 4s
-      ASSERT_EQ(4000u, poses.size());
+      server.Run(true, 2979, false);
+
+      // Ran for 4s
+      ASSERT_EQ(4000u, server.IterationCount().value_or(0u));
+      math::Pose3d finalPose;
+      VehiclePose(server, finalPose);
+      if (::testing::Test::HasFatalFailure())
+        return;
 
       // Odom for 3s
       ASSERT_TRUE(odomSub.WaitForMessages(150u, 3s));
@@ -168,8 +186,8 @@ class SwerveDriveTest : public InternalFixture<::testing::Test>
       auto finalModelFramePose =
           tOdomModel * odomPoses.back() * tOdomModel.Inverse();
 
-      auto relativeMotionPos = poses[3999].Pos() - poses[0].Pos();
-      auto relativeMotionRot = poses[3999].Rot().Yaw() - poses[0].Rot().Yaw();
+      auto relativeMotionPos = finalPose.Pos() - initialPose.Pos();
+      auto relativeMotionRot = finalPose.Rot().Yaw() - initialPose.Rot().Yaw();
 
       // If the linear motion is non-zero
       // the vehicle should move in the commanded direction
@@ -185,7 +203,7 @@ class SwerveDriveTest : public InternalFixture<::testing::Test>
 
         // Verify velocity and acceleration upper boundaries.
         double t = 3.0;
-        double d = poses[3999].Pos().Distance(poses[0].Pos());
+        double d = finalPose.Pos().Distance(initialPose.Pos());
         double v0 = 0;
         double v = d / t;
         double a = (v - v0) / t;
@@ -212,10 +230,10 @@ class SwerveDriveTest : public InternalFixture<::testing::Test>
       // The value from odometry will be close, but not exactly the ground truth
       // pose of the robot model. This is partially due to throttling the
       // odometry publisher, and partially due to wheel slip.
-      EXPECT_NEAR(poses[1020].Pos().X(), odomPoses[0].Pos().X(), 3e-2);
-      EXPECT_NEAR(poses[1020].Pos().Y(), odomPoses[0].Pos().Y(), 3e-2);
-      EXPECT_NEAR(poses.back().Pos().X(), finalModelFramePose.Pos().X(), 3e-2);
-      EXPECT_NEAR(poses.back().Pos().Y(), finalModelFramePose.Pos().Y(), 3e-2);
+      EXPECT_NEAR(firstOdomModelPose.Pos().X(), odomPoses[0].Pos().X(), 3e-2);
+      EXPECT_NEAR(firstOdomModelPose.Pos().Y(), odomPoses[0].Pos().Y(), 3e-2);
+      EXPECT_NEAR(finalPose.Pos().X(), finalModelFramePose.Pos().X(), 3e-2);
+      EXPECT_NEAR(finalPose.Pos().Y(), finalModelFramePose.Pos().Y(), 3e-2);
     };
     testCmdVel(0., 0., 0.); /* no motion */
 
