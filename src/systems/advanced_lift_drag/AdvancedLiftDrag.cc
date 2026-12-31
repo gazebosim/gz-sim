@@ -554,8 +554,7 @@ void AdvancedLiftDragPrivate::Update(EntityComponentManager &_ecm)
     this->mac = this->area/span;
   }
 
-  // Get non-dimensional body rates. Gazebo uses ENU, so some have to be flipped
-  // gz::math::Vector3d body_rates = this->link->GetRelativeAngularVel();
+  // Get the angular velocity in the link frame.
   components::AngularVelocity *AngVel = nullptr;
   if (this->linkEntity != kNullEntity)
   {
@@ -567,9 +566,12 @@ void AdvancedLiftDragPrivate::Update(EntityComponentManager &_ecm)
     return;
   }
 
-  double rr = AngVel->Data()[0];  // Roll rate
-  double pr = -1*AngVel->Data()[1];  // Pitch rate
-  double yr = -1*AngVel->Data()[2];  // Yaw rate
+  // Project onto the forward, right, and down body axes in the link frame.
+  const auto &angularVelocity = AngVel->Data();
+  const auto down = -this->upward;
+  const double rr = angularVelocity.Dot(this->forward);
+  const double pr = angularVelocity.Dot(down.Cross(this->forward));
+  const double yr = angularVelocity.Dot(down);
 
   // Compute angle of attack, alpha, using the stability and body axes
   // Project stability x onto body x and z, then take arctan to find alpha
