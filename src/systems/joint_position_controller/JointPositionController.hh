@@ -109,7 +109,8 @@ namespace systems
       : public System,
         public ISystemConfigure,
         public ISystemConfigureParameters,
-        public ISystemPreUpdate
+        public ISystemPreUpdate,
+        public ISystemReset
   {
     /// \brief Resolved topic names
     public: struct TopicNames
@@ -137,6 +138,11 @@ namespace systems
 
     // Documentation inherited
     public: void PreUpdate(
+                const gz::sim::UpdateInfo &_info,
+                gz::sim::EntityComponentManager &_ecm) override;
+
+    // Documentation inherited
+    public: void Reset(
                 const gz::sim::UpdateInfo &_info,
                 gz::sim::EntityComponentManager &_ecm) override;
 

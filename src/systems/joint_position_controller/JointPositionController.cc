@@ -165,6 +165,9 @@ class gz::sim::systems::JointPositionControllerPrivate
   /// \brief Joint name
   public: std::vector<std::string> jointNames;
 
+  /// \brief Initial joint position command from SDF
+  public: double initialJointPosCmd{0.0};
+
   /// \brief Commanded joint position
   public: double jointPosCmd{0.0};
 
@@ -327,6 +330,7 @@ void JointPositionController::Configure(const Entity &_entity,
   if (_sdf->HasElement("initial_position"))
   {
     this->dataPtr->jointPosCmd = _sdf->Get<double>("initial_position");
+    this->dataPtr->initialJointPosCmd = this->dataPtr->jointPosCmd;
   }
 
   if (_sdf->HasElement("use_actuator_msg") &&
@@ -676,11 +680,21 @@ void JointPositionControllerPrivate::OnActuatorPos(const msgs::Actuators &_msg)
   this->jointPosCmd = static_cast<double>(_msg.position(this->actuatorNumber));
 }
 
+//////////////////////////////////////////////////
+void JointPositionController::Reset(const gz::sim::UpdateInfo &/*_info*/,
+                                    gz::sim::EntityComponentManager &/*_ecm*/)
+{
+  std::lock_guard<std::mutex> lock(this->dataPtr->jointCmdMutex);
+  this->dataPtr->jointPosCmd = this->dataPtr->initialJointPosCmd;
+  this->dataPtr->posPid.Reset();
+}
+
 GZ_ADD_PLUGIN(JointPositionController,
                     System,
                     JointPositionController::ISystemConfigure,
                     JointPositionController::ISystemConfigureParameters,
-                    JointPositionController::ISystemPreUpdate)
+                    JointPositionController::ISystemPreUpdate,
+                    JointPositionController::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(JointPositionController,
                           "gz::sim::systems::JointPositionController")

@@ -477,3 +477,36 @@ TEST_F(JointPositionControllerTestFixture,
   ASSERT_FALSE(pos.empty());
   EXPECT_NEAR(pos.at(0), targetPosition, TOL);
 }
+
+/////////////////////////////////////////////////
+TEST_F(JointPositionControllerTestFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetRestoresInitialPosition))
+{
+  const auto sdfFile = std::string(PROJECT_SOURCE_PATH) +
+      "/test/worlds/joint_position_controller.sdf";
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(sdfFile);
+  Server server(serverConfig);
+
+  const std::string jointName = "j1";
+  const std::string topic = "/model/joint_position_controller_test/joint/" +
+      jointName + "/0/cmd_pos";
+
+  transport::Node node;
+  auto pub = node.Advertise<msgs::Double>(topic);
+  msgs::Double cmd;
+  cmd.set_data(1.5);
+  pub.Publish(cmd);
+  server.Run(true, 1000, false);
+
+  auto pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(pos.at(0), 1.5, TOL);
+
+  server.ResetAll();
+  server.Run(true, 1000, false);
+
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(pos.at(0), 0.0, TOL);
+}
