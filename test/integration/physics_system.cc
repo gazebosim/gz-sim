@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,9 @@
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
 #include <gz/msgs/Utility.hh>
+#include <gz/msgs/boolean.pb.h>
+#include <gz/msgs/physics.pb.h>
+#include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 #include <sdf/Collision.hh>
 #include <sdf/Cylinder.hh>
@@ -129,6 +133,62 @@ TEST_F(PhysicsSystemFixture, CreatePhysicsWorld)
     server.Run(true, 1, false);
     EXPECT_FALSE(server.Running());
   }
+}
+
+/////////////////////////////////////////////////
+// Verify that changing gravity through set_physics changes a body's motion.
+TEST_F(PhysicsSystemFixture, GZ_UTILS_TEST_DISABLED_ON_WIN32(GravityService))
+{
+  ServerConfig config;
+  config.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
+      "/test/worlds/reset.sdf");
+  Server server(config);
+  server.SetUpdatePeriod(1us);
+
+  double x = 0.0;
+  double simTime = 0.0;
+  test::Relay relay;
+  relay.OnPostUpdate([&](const UpdateInfo &_info,
+      const EntityComponentManager &_ecm)
+      {
+        const auto box = _ecm.EntityByComponents(
+            components::Model(), components::Name("box"));
+        ASSERT_NE(kNullEntity, box);
+        const auto *pose = _ecm.Component<components::Pose>(box);
+        ASSERT_NE(nullptr, pose);
+        x = pose->Data().Pos().X();
+        simTime = std::chrono::duration<double>(_info.simTime).count();
+      });
+  server.AddSystem(relay.systemPtr);
+
+  // The box initially falls vertically.
+  ASSERT_TRUE(server.Run(true, 10, false));
+  EXPECT_NEAR(0.0, x, 1e-6);
+
+  transport::Node node;
+  msgs::Physics req;
+  const double gravityX = 10.0;
+  req.mutable_gravity()->set_x(gravityX);
+  msgs::Boolean res;
+  bool result = false;
+  ASSERT_TRUE(node.Request("/world/default/set_physics", req, 5000,
+      res, result));
+  ASSERT_TRUE(result);
+  ASSERT_TRUE(res.data());
+
+  // Allow the command to be created and processed before sampling.
+  ASSERT_TRUE(server.Run(true, 2, false));
+  const double x0 = x;
+  const double t0 = simTime;
+  const unsigned int steps = 50;
+  ASSERT_TRUE(server.Run(true, steps, false));
+  const double x1 = x;
+  const double dt = simTime - t0;
+  ASSERT_GT(dt, 0.0);
+  ASSERT_TRUE(server.Run(true, steps, false));
+
+  // Differencing displacements over equal intervals cancels initial velocity.
+  EXPECT_NEAR(gravityX * dt * dt, (x - x1) - (x1 - x0), 1e-6);
 }
 
 ////////////////////////////////////////////////
