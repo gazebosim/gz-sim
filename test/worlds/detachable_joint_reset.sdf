@@ -1,0 +1,37 @@
+<?xml version="1.0" ?>
+<!--
+  Keep a single DetachableJoint in this world. After a detach, a world reset
+  only reuses the entity id of the detached joint if no joint with a higher id
+  is left.
+-->
+<sdf version="1.9">
+  <world name="detachable_joint_reset">
+    <physics name="fast" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>0</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics"/>
+
+    <model name="holder">
+      <static>true</static>
+      <pose>0 0 5 0 0 0</pose>
+      <link name="body"/>
+      <plugin filename="gz-sim-detachable-joint-system"
+              name="gz::sim::systems::DetachableJoint">
+        <parent_link>body</parent_link>
+        <child_model>load</child_model>
+        <child_link>body</child_link>
+      </plugin>
+    </model>
+
+    <model name="load">
+      <pose>0 0 3 0 0 0</pose>
+      <link name="body">
+        <inertial>
+          <mass>1.0</mass>
+        </inertial>
+      </link>
+    </model>
+  </world>
+</sdf>

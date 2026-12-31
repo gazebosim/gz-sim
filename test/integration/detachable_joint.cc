@@ -201,6 +201,61 @@ TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetReattaches))
 }
 
 /////////////////////////////////////////////////
+// Detach the only detachable joint and reset, so that the new joint reuses the
+// entity id of the detached one. See issue #4492.
+TEST_F(DetachableJointTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetReattachesReusedEntity))
+{
+  using namespace std::chrono_literals;
+
+  this->StartServer(common::joinPaths("/test", "worlds",
+       "detachable_joint_reset.sdf"));
+
+  Entity jointEntity{kNullEntity};
+  double loadZ{0.0};
+  test::Relay testSystem;
+  testSystem.OnPostUpdate(
+      [&](const UpdateInfo &, const EntityComponentManager &_ecm)
+      {
+        _ecm.Each<components::DetachableJoint>(
+            [&](const Entity &_entity,
+                const components::DetachableJoint *) -> bool
+            {
+              jointEntity = _entity;
+              return true;
+            });
+        const Entity load = _ecm.EntityByComponents(
+            components::Model(), components::Name("load"));
+        const auto *pose = _ecm.Component<components::Pose>(load);
+        ASSERT_NE(nullptr, pose);
+        loadZ = pose->Data().Pos().Z();
+      });
+  this->server->AddSystem(testSystem.systemPtr);
+
+  const double initialZ{3.0};
+  this->server->Run(true, 20, false);
+  EXPECT_NEAR(initialZ, loadZ, 1e-3);
+  const Entity firstJointEntity = jointEntity;
+  ASSERT_NE(kNullEntity, firstJointEntity);
+
+  transport::Node node;
+  auto pub =
+      node.Advertise<msgs::Empty>("/model/holder/detachable_joint/detach");
+  pub.Publish(msgs::Empty());
+  std::this_thread::sleep_for(250ms);
+  this->server->Run(true, 200, false);
+  EXPECT_LT(loadZ, initialZ - 0.1);
+
+  jointEntity = kNullEntity;
+  this->server->ResetAll();
+  this->server->Run(true, 200, false);
+
+  // The test only covers the issue if the entity id is reused.
+  EXPECT_EQ(firstJointEntity, jointEntity);
+  EXPECT_NEAR(initialZ, loadZ, 1e-3);
+}
+
+/////////////////////////////////////////////////
 TEST_F(DetachableJointTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LinksInSameModel))
 {
   using namespace std::chrono_literals;

@@ -2489,6 +2489,11 @@ void PhysicsPrivate::RemovePhysicsEntities(const EntityComponentManager &_ecm)
 
         gzdbg << "Detaching joint [" << _entity << "]" << std::endl;
         castEntity->Detach();
+
+        // Forget the joint, so a reused entity id (e.g. after a world reset)
+        // isn't mistaken for a joint that already exists.
+        this->entityJointMap.Remove(_entity);
+        this->topLevelModelMap.erase(_entity);
         return true;
       });
 
