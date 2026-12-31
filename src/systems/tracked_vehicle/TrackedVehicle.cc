@@ -860,6 +860,14 @@ void TrackedVehiclePrivate::OnCmdVel(const msgs::Twist &_msg)
 void TrackedVehiclePrivate::OnSteeringEfficiency(
   const msgs::Double& _msg)
 {
+  // The track velocities are divided by the steering efficiency
+  if (!std::isfinite(_msg.data()) || _msg.data() <= 0)
+  {
+    gzwarn << "TrackedVehicle ignoring steering efficiency [" << _msg.data()
+           << "]. It has to be positive and finite." << std::endl;
+    return;
+  }
+
   std::lock_guard<std::mutex> lock(this->mutex);
   this->steeringEfficiency = _msg.data();
   this->hasNewCommand = true;

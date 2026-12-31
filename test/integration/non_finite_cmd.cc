@@ -115,6 +115,20 @@ TEST_P(NonFiniteCmdTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(CmdVel))
     }
     std::this_thread::sleep_for(100ms);
     server.Run(true, 100, false);
+
+    // An invalid steering efficiency doesn't affect how the vehicle turns
+    auto efficiencyPub = node.Advertise<msgs::Double>(
+        "/model/simple_tracked/steering_efficiency");
+    for (const double efficiency : {
+        nan, std::numeric_limits<double>::infinity(), 0.0, -0.5})
+    {
+      msg.set_data(efficiency);
+      EXPECT_TRUE(efficiencyPub.Publish(msg));
+      std::this_thread::sleep_for(100ms);
+      const auto start = pose;
+      drive(0, 0.5);
+      EXPECT_GT((start.Rot().Inverse() * pose.Rot()).Yaw(), 0.1) << efficiency;
+    }
   }
   EXPECT_LT(drive(-0.2, 0), -0.1);
 }
