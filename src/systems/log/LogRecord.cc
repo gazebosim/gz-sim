@@ -704,6 +704,7 @@ void LogRecord::PostUpdate(const UpdateInfo &_info,
   if (this->dataPtr->recordPeriod > std::chrono::steady_clock::duration::zero())
   {
     if (_ecm.HasOneTimeComponentChanges() ||
+        _ecm.HasEntitiesMarkedForRemoval() ||
         (_info.simTime - this->dataPtr->lastRecordSimTime) >=
         this->dataPtr->recordPeriod)
     {
