@@ -1023,11 +1023,23 @@ void AckermannSteeringPrivate::OnActuatorAng(const msgs::Actuators &_msg)
   this->targetAng = static_cast<double>(_msg.position(this->actuatorNumber));
 }
 
+//////////////////////////////////////////////////
+void AckermannSteering::Reset(const UpdateInfo &/*_info*/,
+                              EntityComponentManager &/*_ecm*/)
+{
+  std::lock_guard<std::mutex> lock(this->dataPtr->mutex);
+  this->dataPtr->targetVel.Clear();
+  this->dataPtr->targetAng = 0.0;
+  this->dataPtr->lastOdomPubTime = std::chrono::steady_clock::duration::zero();
+  this->dataPtr->odom.Init(std::chrono::steady_clock::time_point{});
+}
+
 GZ_ADD_PLUGIN(AckermannSteering,
                     System,
                     AckermannSteering::ISystemConfigure,
                     AckermannSteering::ISystemPreUpdate,
-                    AckermannSteering::ISystemPostUpdate)
+                    AckermannSteering::ISystemPostUpdate,
+                    AckermannSteering::ISystemReset)
 
 GZ_ADD_PLUGIN_ALIAS(AckermannSteering,
                     "gz::sim::systems::AckermannSteering")
