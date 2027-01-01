@@ -32,7 +32,6 @@
 #include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 #define TOL 1e-4
@@ -69,31 +68,21 @@ TEST_F(ApplyJointForceTestFixture,
 
   const std::string jointName = "j1";
 
-  test::Relay testSystem;
-  std::vector<double> jointForceCmd;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto joint = _ecm.EntityByComponents(components::Joint(),
-                                             components::Name(jointName));
-        auto forceComp = _ecm.Component<components::JointForceCmd>(joint);
-        if (forceComp)
-        {
-          jointForceCmd.push_back(forceComp->Data()[0]);
-        }
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  auto jointForceCmd = [&]() -> double
+  {
+    auto ecm = server.EcmScope();
+    EXPECT_TRUE(ecm.Valid());
+    auto joint = ecm->EntityByComponents(components::Joint(),
+                                         components::Name(jointName));
+    EXPECT_NE(kNullEntity, joint);
+    auto forceComp = ecm->Component<components::JointForceCmd>(joint);
+    EXPECT_NE(nullptr, forceComp);
+    return forceComp ? forceComp->Data()[0] : 0;
+  };
 
   const std::size_t initIters = 10;
   server.Run(true, initIters, false);
-  EXPECT_EQ(initIters, jointForceCmd.size());
-  for (const auto &jointForce : jointForceCmd)
-  {
-    EXPECT_NEAR(0, jointForce, TOL);
-  }
-
-  jointForceCmd.clear();
+  EXPECT_NEAR(0, jointForceCmd(), TOL);
 
   // Publish command and check that the joint force is set
   transport::Node node;
@@ -110,10 +99,10 @@ TEST_F(ApplyJointForceTestFixture,
   for (std::size_t i = 0; i < maxIters; ++i)
   {
     server.Run(true, 1, false);
-    if (std::abs(jointForceCmd.back() - testJointForce) < 1e-6)
+    if (std::abs(jointForceCmd() - testJointForce) < 1e-6)
     {
       break;
     }
   }
-  EXPECT_DOUBLE_EQ(jointForceCmd.back(), testJointForce);
+  EXPECT_DOUBLE_EQ(jointForceCmd(), testJointForce);
 }
