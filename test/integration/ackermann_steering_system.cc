@@ -641,6 +641,35 @@ TEST_F(AckermannSteeringOnlyTest,
   pub.Publish(msg);
 }
 
+/////////////////////////////////////////////////
+TEST_P(AckermannSteeringTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetClearsVelocityAndOdometry))
+{
+  ServerConfig serverConfig;
+  serverConfig.SetSdfFile(std::string(PROJECT_SOURCE_PATH) +
+      "/test/worlds/ackermann_steering.sdf");
+  Server server(serverConfig);
+
+  transport::Node node;
+  auto pub = node.Advertise<msgs::Twist>("/model/vehicle_blue/cmd_vel");
+  msgs::Twist cmd;
+  cmd.mutable_linear()->set_x(1.0);
+  cmd.mutable_angular()->set_z(0.5);
+  pub.Publish(cmd);
+  server.Run(true, 200, false);
+
+  server.ResetAll();
+  server.Run(true, 100, false);
+
+  auto ecm = server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  auto vehicle = ecm->EntityByComponents(components::Name("vehicle_blue"));
+  ASSERT_NE(kNullEntity, vehicle);
+  auto pose = ecm->Component<components::Pose>(vehicle);
+  ASSERT_NE(nullptr, pose);
+  EXPECT_NEAR(0.0, pose->Data().Pos().X(), 0.05);
+}
+
 // Run multiple times
 INSTANTIATE_TEST_SUITE_P(ServerRepeat, AckermannSteeringTest,
     ::testing::Range(1, 2));

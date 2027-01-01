@@ -156,7 +156,8 @@ namespace systems
       : public System,
         public ISystemConfigure,
         public ISystemPreUpdate,
-        public ISystemPostUpdate
+        public ISystemPostUpdate,
+        public ISystemReset
   {
     /// \brief Resolved topic names
     public: struct TopicNames
@@ -192,6 +193,11 @@ namespace systems
     public: void PostUpdate(
                 const UpdateInfo &_info,
                 const EntityComponentManager &_ecm) override;
+
+    // Documentation inherited
+    public: void Reset(
+                const UpdateInfo &_info,
+                EntityComponentManager &_ecm) override;
 
     /// \brief Get the resolved topic names
     public: TopicNames ResolvedTopicNames() const;
