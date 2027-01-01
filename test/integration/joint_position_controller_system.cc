@@ -510,3 +510,73 @@ TEST_F(JointPositionControllerTestFixture,
   ASSERT_FALSE(pos.empty());
   EXPECT_NEAR(pos.at(0), 0.0, TOL);
 }
+
+/////////////////////////////////////////////////
+TEST_F(JointPositionControllerTestFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(ResetRestoresNonZeroInitialPosition))
+{
+  const std::string sdfStr = R"(
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="default">
+    <plugin filename="gz-sim-physics-system"
+            name="gz::sim::systems::Physics"/>
+    <model name="joint_position_controller_test">
+      <pose>0 0 0 0 0 0</pose>
+      <link name="base_link">
+        <inertial><mass>1.0</mass></inertial>
+      </link>
+      <link name="rotor_link">
+        <pose>0 0 0.5 0 0 0</pose>
+        <inertial><mass>0.1</mass></inertial>
+      </link>
+      <joint name="base_joint" type="fixed">
+        <parent>world</parent>
+        <child>base_link</child>
+      </joint>
+      <joint name="j1" type="revolute">
+        <parent>base_link</parent>
+        <child>rotor_link</child>
+        <axis>
+          <xyz>0 0 1</xyz>
+          <dynamics><damping>0.1</damping></dynamics>
+        </axis>
+      </joint>
+      <plugin filename="gz-sim-joint-position-controller-system"
+              name="gz::sim::systems::JointPositionController">
+        <joint_name>j1</joint_name>
+        <p_gain>10.0</p_gain>
+        <i_gain>1.0</i_gain>
+        <d_gain>1.0</d_gain>
+        <initial_position>0.4</initial_position>
+      </plugin>
+    </model>
+  </world>
+</sdf>)";
+
+  ServerConfig serverConfig;
+  serverConfig.SetSdfString(sdfStr);
+  Server server(serverConfig);
+
+  const std::string jointName = "j1";
+  const std::string topic = "/model/joint_position_controller_test/joint/" +
+      jointName + "/0/cmd_pos";
+
+  transport::Node node;
+  auto pub = node.Advertise<msgs::Double>(topic);
+  msgs::Double cmd;
+  cmd.set_data(1.5);
+  pub.Publish(cmd);
+  server.Run(true, 1000, false);
+
+  auto pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(pos.at(0), 1.5, TOL);
+
+  server.ResetAll();
+  server.Run(true, 1000, false);
+
+  pos = this->JointPosition(server, jointName);
+  ASSERT_FALSE(pos.empty());
+  EXPECT_NEAR(pos.at(0), 0.4, TOL);
+}
