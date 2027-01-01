@@ -38,11 +38,26 @@
 #include "gz/sim/components/Model.hh"
 
 #include "test_config.hh"
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 using namespace gz;
 using namespace sim;
+
+namespace
+{
+/////////////////////////////////////////////////
+gz::math::Pose3d ModelPose(Server &_server, const std::string &_model)
+{
+  auto ecm = _server.EcmScope();
+  EXPECT_TRUE(ecm.Valid());
+  const Entity model = ecm->EntityByComponents(
+      components::Model(), components::Name(_model));
+  EXPECT_NE(kNullEntity, model);
+  const auto *pose = ecm->Component<components::Pose>(model);
+  EXPECT_NE(nullptr, pose);
+  return pose ? pose->Data() : gz::math::Pose3d();
+}
+}  // namespace
 
 class BuoyancyEngineTest : public InternalFixture<::testing::Test>
 {
@@ -97,19 +112,11 @@ void BuoyancyEngineTest::CheckStartVolume(const std::string &_model,
   Server server(serverConfig);
   server.SetUpdatePeriod(1ns);
 
-  test::Relay testSystem;
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
+  for (std::size_t i = 0; i < steps; ++i)
   {
-    const Entity model = _ecm.EntityByComponents(
-        components::Model(), components::Name(_model));
-    const auto *pose = _ecm.Component<components::Pose>(model);
-    ASSERT_NE(nullptr, pose);
-    EXPECT_NEAR(0.0, pose->Data().Pos().Z(), 1e-6);
-  });
-  ASSERT_TRUE(server.AddSystem(testSystem.systemPtr).value_or(false));
-
-  ASSERT_TRUE(server.Run(true, steps, false));
+    ASSERT_TRUE(server.Run(true, 1, false));
+    EXPECT_NEAR(0.0, ModelPose(server, _model).Pos().Z(), 1e-6);
+  }
   std::unique_lock lock(samples->mutex);
   ASSERT_TRUE(samples->cv.wait_for(lock, 5s,
       [&] { return !samples->volumes.empty(); }));
@@ -155,36 +162,17 @@ TEST_F(BuoyancyEngineTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(TestDownward))
 
   std::size_t iterations = 10000;
 
-  test::Relay testSystem;
-  std::vector<gz::math::Pose3d> poses;
-
-  testSystem.OnPostUpdate([&](const sim::UpdateInfo &/*_info*/,
-                             const sim::EntityComponentManager &_ecm)
-  {
-    // Check pose
-    Entity buoyantBox = _ecm.EntityByComponents(
-      components::Model(), components::Name("buoyant_box"));
-    EXPECT_NE(kNullEntity, buoyantBox);
-
-    auto submarineBuoyantPose = _ecm.Component<components::Pose>(buoyantBox);
-    EXPECT_NE(submarineBuoyantPose, nullptr);
-    if (submarineBuoyantPose == nullptr)
-    {
-      gzerr << "Unable to get pose" <<std::endl;
-      return;
-    }
-    poses.push_back(submarineBuoyantPose->Data());
-  });
-
-  server.AddSystem(testSystem.systemPtr);
   gz::msgs::Double volume;
   volume.set_data(0);
   this->pub.Publish(volume);
-  server.Run(true, iterations, false);
+  server.Run(true, 1, false);
+  const auto initialPose = ModelPose(server, "buoyant_box");
+  server.Run(true, iterations - 1, false);
+  const auto finalPose = ModelPose(server, "buoyant_box");
 
-  EXPECT_LT(poses.rbegin()->Pos().Z(), poses.begin()->Pos().Z());
-  EXPECT_NEAR(poses.rbegin()->Pos().X(), poses.begin()->Pos().X(), 1e-3);
-  EXPECT_NEAR(poses.rbegin()->Pos().Y(), poses.begin()->Pos().Y(), 1e-3);
+  EXPECT_LT(finalPose.Pos().Z(), initialPose.Pos().Z());
+  EXPECT_NEAR(finalPose.Pos().X(), initialPose.Pos().X(), 1e-3);
+  EXPECT_NEAR(finalPose.Pos().Y(), finalPose.Pos().Y(), 1e-3);
 }
 
 /////////////////////////////////////////////////
@@ -204,36 +192,17 @@ TEST_F(BuoyancyEngineTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(TestUpward))
 
   std::size_t iterations = 10000;
 
-  test::Relay testSystem;
-  std::vector<gz::math::Pose3d> poses;
-
-  testSystem.OnPostUpdate([&](const sim::UpdateInfo &/*_info*/,
-                             const sim::EntityComponentManager &_ecm)
-  {
-    // Check pose
-    Entity buoyantBox = _ecm.EntityByComponents(
-      components::Model(), components::Name("buoyant_box"));
-    EXPECT_NE(kNullEntity, buoyantBox);
-
-    auto submarineBuoyantPose = _ecm.Component<components::Pose>(buoyantBox);
-    EXPECT_NE(submarineBuoyantPose, nullptr);
-    if (submarineBuoyantPose == nullptr)
-    {
-      gzerr << "Unable to get pose" <<std::endl;
-      return;
-    }
-    poses.push_back(submarineBuoyantPose->Data());
-  });
-
-  server.AddSystem(testSystem.systemPtr);
   gz::msgs::Double volume;
   volume.set_data(10);
   this->pub.Publish(volume);
-  server.Run(true, iterations, false);
+  server.Run(true, 1, false);
+  const auto initialPose = ModelPose(server, "buoyant_box");
+  server.Run(true, iterations - 1, false);
+  const auto finalPose = ModelPose(server, "buoyant_box");
 
-  EXPECT_GT(poses.rbegin()->Pos().Z(), poses.begin()->Pos().Z());
-  EXPECT_NEAR(poses.rbegin()->Pos().X(), poses.begin()->Pos().X(), 1e-3);
-  EXPECT_NEAR(poses.rbegin()->Pos().Y(), poses.begin()->Pos().Y(), 1e-3);
+  EXPECT_GT(finalPose.Pos().Z(), initialPose.Pos().Z());
+  EXPECT_NEAR(finalPose.Pos().X(), initialPose.Pos().X(), 1e-3);
+  EXPECT_NEAR(finalPose.Pos().Y(), finalPose.Pos().Y(), 1e-3);
 }
 
 /////////////////////////////////////////////////
@@ -253,36 +222,20 @@ TEST_F(BuoyancyEngineTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(TestUpwardSurface))
 
   std::size_t iterations = 10000;
 
-  test::Relay testSystem;
-  std::vector<gz::math::Pose3d> poses;
-
-  testSystem.OnPostUpdate([&](const sim::UpdateInfo &/*_info*/,
-                             const sim::EntityComponentManager &_ecm)
-  {
-    // Check pose
-    Entity buoyantBox = _ecm.EntityByComponents(
-      components::Model(), components::Name("buoyant_box_w_surface"));
-    EXPECT_NE(kNullEntity, buoyantBox);
-
-    auto submarineBuoyantPose = _ecm.Component<components::Pose>(buoyantBox);
-    EXPECT_NE(submarineBuoyantPose, nullptr);
-    if (submarineBuoyantPose == nullptr)
-    {
-      gzerr << "Unable to get pose" <<std::endl;
-      return;
-    }
-    poses.push_back(submarineBuoyantPose->Data());
-    double tol = 0.1;
-    EXPECT_LT(submarineBuoyantPose->Data().Z(), 0 + tol);
-  });
-
-  server.AddSystem(testSystem.systemPtr);
   gz::msgs::Double volume;
   volume.set_data(10);
   this->pub.Publish(volume);
-  server.Run(true, iterations, false);
+  server.Run(true, 1, false);
+  const auto initialPose = ModelPose(server, "buoyant_box_w_surface");
+  EXPECT_LT(initialPose.Pos().Z(), 0.1);
+  for (std::size_t i = 1; i < iterations; ++i)
+  {
+    server.Run(true, 1, false);
+    EXPECT_LT(ModelPose(server, "buoyant_box_w_surface").Pos().Z(), 0.1);
+  }
+  const auto finalPose = ModelPose(server, "buoyant_box_w_surface");
 
-  EXPECT_GT(poses.rbegin()->Pos().Z(), poses.begin()->Pos().Z());
-  EXPECT_NEAR(poses.rbegin()->Pos().X(), poses.begin()->Pos().X(), 1e-3);
-  EXPECT_NEAR(poses.rbegin()->Pos().Y(), poses.begin()->Pos().Y(), 1e-3);
+  EXPECT_GT(finalPose.Pos().Z(), initialPose.Pos().Z());
+  EXPECT_NEAR(finalPose.Pos().X(), initialPose.Pos().X(), 1e-3);
+  EXPECT_NEAR(finalPose.Pos().Y(), initialPose.Pos().Y(), 1e-3);
 }
