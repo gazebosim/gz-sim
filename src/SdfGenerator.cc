@@ -696,7 +696,7 @@ namespace sdf_generator
     {
       // components::LogicalCamera holds an sdf::ElementPtr instead of an
       // sdf::Sensor
-      _elem = logicalCamComp->Data();
+      _elem->Copy(logicalCamComp->Data());
       return updateSensorNameAndPose();
     }
     // segmentation camera
@@ -731,7 +731,7 @@ namespace sdf_generator
     {
       // components::ContactSensor holds an sdf::ElementPtr instead of an
       // sdf::Sensor
-      _elem = contactComp->Data();
+      _elem->Copy(contactComp->Data());
       return updateSensorNameAndPose();
     }
     // air pressure
@@ -778,7 +778,8 @@ namespace sdf_generator
       return updateSensorNameAndPose();
     }
 
-    return true;
+    // For other sensor types, keep the data that is already in the element
+    return updateSensorNameAndPose();
   }
 
   /////////////////////////////////////////////////
@@ -953,6 +954,18 @@ namespace sdf_generator
     for (const auto &sensorEnt : sensorEntities)
     {
       sdf::ElementPtr sensorElem = _elem->AddElement("sensor");
+
+      // Start from the original element, if there is one, because
+      // updateSensorElement doesn't fill in the data of all sensor types.
+      auto *nameComp = _ecm.Component<components::Name>(sensorEnt);
+      for (const auto &e : toRemove)
+      {
+        if (e->Get<std::string>("name") == nameComp->Data())
+        {
+          sensorElem->Copy(e);
+          break;
+        }
+      }
       updateSensorElement(sensorElem, _ecm, sensorEnt);
     }
 

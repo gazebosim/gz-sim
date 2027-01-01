@@ -512,7 +512,11 @@ TEST_F(SdfGeneratorFixture, WorldWithSensors)
     // contact sensor does not have an SDF DOM class
     auto *sensor = link->SensorByName("contact_sensor");
     ASSERT_NE(nullptr, sensor);
-    EXPECT_EQ(math::Pose3d(4, 5, 6, 0, 0, 0), sensor->RawPose());
+    // The original pose is relative to the model
+    math::Pose3d pose;
+    sdf::Errors poseErr = sensor->SemanticPose().Resolve(pose, "__model__");
+    EXPECT_TRUE(poseErr.empty()) << poseErr;
+    EXPECT_EQ(math::Pose3d(4, 5, 6, 0, 0, 0), pose);
     EXPECT_EQ(sdf::SensorType::CONTACT, sensor->Type());
   }
 

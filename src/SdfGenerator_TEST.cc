@@ -22,15 +22,22 @@
 #include <gz/fuel_tools/ClientConfig.hh>
 #include <gz/fuel_tools/Interface.hh>
 #include <gz/utils/ExtraTestMacros.hh>
+#include <sdf/Joint.hh>
+#include <sdf/Link.hh>
 #include <sdf/Model.hh>
+#include <sdf/Plugin.hh>
 #include <sdf/Root.hh>
+#include <sdf/Sensor.hh>
+#include <sdf/World.hh>
 #include <sdf/sdf.hh>
 
 #include "gz/sim/EventManager.hh"
 #include "gz/sim/SdfEntityCreator.hh"
 #include "gz/sim/components/Collision.hh"
+#include "gz/sim/components/ContactSensor.hh"
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/Link.hh"
+#include "gz/sim/components/LogicalCamera.hh"
 #include "gz/sim/components/Model.hh"
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/ParentEntity.hh"
@@ -1051,6 +1058,284 @@ TEST_F(GenerateWorldFixture, PoseWithAttributes)
     testPoses(*worldStr);
   }
 }
+
+/////////////////////////////////////////////////
+/// \brief Fixture that saves a world with one sensor of each type, all attached
+/// to a link or all attached to a joint, and loads the saved world again.
+class GenerateSensorsFixture : public ElementUpdateFixture,
+                               public ::testing::WithParamInterface<bool>
+{
+  /// \brief Load the world
+  public: void LoadSensors()
+  {
+    const std::string camera = R"(
+        <camera>
+          <horizontal_fov>1.1</horizontal_fov>
+          <image><width>32</width><height>24</height></image>
+          <clip><near>0.2</near><far>9</far></clip>
+        </camera>)";
+    const std::string lidar = R"(
+        <lidar>
+          <scan><horizontal>
+            <samples>4</samples>
+            <min_angle>-1</min_angle><max_angle>1</max_angle>
+          </horizontal></scan>
+          <range><min>0.1</min><max>9</max></range>
+        </lidar>)";
+    const std::string noise = R"(
+        <noise type="gaussian"><mean>0.25</mean><stddev>0.5</stddev></noise>)";
+
+    // Pairs of sensor type and data
+    const std::vector<std::pair<std::string, std::string>> sensors = {
+      {"air_pressure", "<air_pressure><reference_altitude>12"
+        "</reference_altitude></air_pressure>"},
+      {"air_speed", "<air_speed><pressure>" + noise +
+        "</pressure></air_speed>"},
+      {"altimeter", "<altimeter><vertical_position>" + noise +
+        "</vertical_position></altimeter>"},
+      {"boundingbox_camera", camera},
+      {"camera", camera},
+      {"contact", "<contact><collision>collision</collision></contact>"},
+      {"custom", "<gz:range><min>0.5</min></gz:range>"},
+      {"depth_camera", camera},
+      {"force_torque", "<force_torque><frame>parent</frame></force_torque>"},
+      {"gps", "<gps><position_sensing><horizontal>" + noise +
+        "</horizontal></position_sensing></gps>"},
+      {"gpu_lidar", lidar},
+      {"imu", "<imu><linear_acceleration><x>" + noise +
+        "</x></linear_acceleration></imu>"},
+      {"lidar", lidar},
+      {"logical_camera", "<logical_camera><near>0.3</near><far>8</far>"
+        "</logical_camera>"},
+      {"magnetometer", "<magnetometer><x>" + noise + "</x></magnetometer>"},
+      // There is no component for this type
+      {"multicamera", camera},
+      {"navsat", "<navsat><position_sensing><horizontal>" + noise +
+        "</horizontal></position_sensing></navsat>"},
+      {"rgbd_camera", camera},
+      {"segmentation_camera", camera},
+      {"thermal_camera", camera},
+      {"wide_angle_camera", camera},
+    };
+
+    std::string sensorsSdf;
+    for (const auto &[type, data] : sensors)
+    {
+      sensorsSdf += "<sensor name='" + type + "' type='" + type + "'" +
+          (type == "custom" ? " gz:type='test'" : "") +
+          "><pose>1 2 3 0 0 0</pose><update_rate>7</update_rate>"
+          "<always_on>true</always_on><visualize>true</visualize>"
+          "<topic>topic_" + type + "</topic>"
+          "<gz:settings level='3'><gz:label>label_" + type + "</gz:label>"
+          "</gz:settings>"
+          "<plugin name='name_" + type + "' filename='file_" + type + "'>"
+          "<value>value_" + type + "</value></plugin>" + data + "</sensor>";
+    }
+
+    this->LoadWorldString(R"(
+<?xml version="1.0" ?>
+<sdf version="1.9" xmlns:gz="http://gazebosim.org/schema">
+  <world name="sensors">
+    <model name="model">
+      <link name="parent"/>
+      <link name="child">
+        <collision name="collision">
+          <geometry><sphere><radius>1</radius></sphere></geometry>
+        </collision>)" + (this->OnJoint() ? "" : sensorsSdf) + R"(
+      </link>
+      <joint name="joint" type="fixed">
+        <parent>parent</parent>
+        <child>child</child>)" + (this->OnJoint() ? sensorsSdf : "") + R"(
+      </joint>
+    </model>
+  </world>
+</sdf>)");
+
+    ASSERT_EQ(sensors.size(), this->Sensors(this->root).size());
+    ASSERT_EQ(sensors.size(), this->ecm.EntitiesByComponents(
+        components::Sensor()).size());
+  }
+
+  /// \brief Whether the sensors are attached to a joint instead of a link
+  public: bool OnJoint() const
+  {
+    return this->GetParam();
+  }
+
+  /// \brief Get all the sensors of the link or the joint.
+  /// \param[in] _root Root of the loaded SDF
+  /// \return Sensors, empty if the model couldn't be loaded
+  public: std::vector<const sdf::Sensor *> Sensors(const sdf::Root &_root) const
+  {
+    std::vector<const sdf::Sensor *> sensors;
+    auto sdfWorld = _root.WorldByIndex(0);
+    auto model = sdfWorld ? sdfWorld->ModelByName("model") : nullptr;
+    if (nullptr == model)
+      return sensors;
+
+    if (this->OnJoint())
+    {
+      auto joint = model->JointByName("joint");
+      for (uint64_t i = 0; joint && i < joint->SensorCount(); ++i)
+        sensors.push_back(joint->SensorByIndex(i));
+    }
+    else
+    {
+      auto link = model->LinkByName("child");
+      for (uint64_t i = 0; link && i < link->SensorCount(); ++i)
+        sensors.push_back(link->SensorByIndex(i));
+    }
+    return sensors;
+  }
+
+  /// \brief Whether a sensor type is saved with sdf::Sensor::ToElement, which
+  /// doesn't write <always_on>, <visualize> and custom elements.
+  /// \param[in] _type Sensor type
+  /// \return True if those elements are not saved
+  public: bool SavedWithToElement(const std::string &_type) const
+  {
+    const std::set<std::string> types = {
+      "air_pressure", "air_speed", "altimeter", "camera", "depth_camera",
+      "force_torque", "gpu_lidar", "imu", "magnetometer",
+      "segmentation_camera", "thermal_camera"};
+    return types.count(_type) > 0;
+  }
+
+  /// \brief Check the configuration that all sensors have in common. The values
+  /// contain the sensor type, to detect data taken from another sensor.
+  /// \param[in] _sensor Sensor of the saved world
+  public: void CheckConfig(const sdf::Sensor &_sensor) const
+  {
+    const std::string type = _sensor.Name();
+    EXPECT_EQ("topic_" + type, _sensor.Topic());
+
+    ASSERT_EQ(1u, _sensor.Plugins().size());
+    const sdf::Plugin &plugin = _sensor.Plugins()[0];
+    EXPECT_EQ("name_" + type, plugin.Name());
+    EXPECT_EQ("file_" + type, plugin.Filename());
+    ASSERT_EQ(1u, plugin.Contents().size());
+    EXPECT_EQ("value", plugin.Contents()[0]->GetName());
+    EXPECT_EQ("value_" + type, plugin.Contents()[0]->Get<std::string>());
+
+    if (this->SavedWithToElement(type))
+      return;
+
+    auto elem = _sensor.Element();
+    ASSERT_TRUE(elem->HasElement("always_on"));
+    EXPECT_TRUE(elem->Get<bool>("always_on"));
+    ASSERT_TRUE(elem->HasElement("visualize"));
+    EXPECT_TRUE(elem->Get<bool>("visualize"));
+
+    ASSERT_TRUE(elem->HasElement("gz:settings"));
+    auto settings = elem->GetElement("gz:settings");
+    ASSERT_TRUE(settings->HasAttribute("level"));
+    EXPECT_EQ("3", settings->GetAttribute("level")->GetAsString());
+    ASSERT_TRUE(settings->HasElement("gz:label"));
+    EXPECT_EQ("label_" + type, settings->Get<std::string>("gz:label"));
+  }
+
+  /// \brief Save the world, load it again and check all the sensors.
+  /// \param[in] _pose Expected pose of the sensors
+  public: void SaveAndCheck(const math::Pose3d &_pose)
+  {
+    // The components share these elements
+    std::vector<std::string> originalSdf;
+    for (const auto *sensor : this->Sensors(this->root))
+      originalSdf.push_back(sensor->Element()->ToString(""));
+
+    const Entity worldEntity =
+        this->ecm.EntityByComponents(components::World());
+    auto worldStr = sdf_generator::generateWorld(this->ecm, worldEntity);
+    ASSERT_TRUE(worldStr.has_value());
+
+    // Saving must not have side effects
+    EXPECT_EQ(worldStr, sdf_generator::generateWorld(this->ecm, worldEntity));
+
+    sdf::Root newRoot;
+    sdf::Errors errors = newRoot.LoadSdfString(*worldStr);
+    EXPECT_TRUE(errors.empty()) << errors;
+
+    auto sensors = this->Sensors(this->root);
+    auto newSensors = this->Sensors(newRoot);
+    ASSERT_EQ(sensors.size(), newSensors.size());
+    for (std::size_t i = 0; i < sensors.size(); ++i)
+    {
+      SCOPED_TRACE(sensors[i]->Name());
+      EXPECT_EQ(sensors[i]->Name(), newSensors[i]->Name());
+      EXPECT_EQ(sensors[i]->Type(), newSensors[i]->Type());
+      EXPECT_EQ(_pose, newSensors[i]->RawPose());
+      EXPECT_DOUBLE_EQ(7.0, newSensors[i]->UpdateRate());
+      EXPECT_EQ(originalSdf[i], sensors[i]->Element()->ToString(""));
+      this->CheckConfig(*newSensors[i]);
+
+      // Compare all elements, including the data specific to the sensor type
+      std::size_t count{0};
+      for (auto e = sensors[i]->Element()->GetFirstElement(); e;
+           e = e->GetNextElement(), ++count)
+      {
+        const std::string name = e->GetName();
+        SCOPED_TRACE(name);
+        // The pose was checked above
+        if (name == "pose" || (this->SavedWithToElement(sensors[i]->Name()) &&
+            (name == "always_on" || name == "visualize" ||
+             name == "gz:settings")))
+        {
+          continue;
+        }
+        ASSERT_TRUE(newSensors[i]->Element()->HasElement(name));
+        EXPECT_TRUE(isSubset(e, newSensors[i]->Element()->GetElement(name)));
+      }
+      // The 7 elements that all sensors have and the data
+      EXPECT_LE(8u, count);
+    }
+  }
+};
+
+/////////////////////////////////////////////////
+TEST_P(GenerateSensorsFixture, SaveAndReload)
+{
+  this->LoadSensors();
+  this->SaveAndCheck({1, 2, 3, 0, 0, 0});
+}
+
+/////////////////////////////////////////////////
+TEST_P(GenerateSensorsFixture, SaveAndReloadNewPose)
+{
+  this->LoadSensors();
+
+  const math::Pose3d newPose{4, 5, 6, 0, 0, 0};
+  for (const Entity &sensor :
+       this->ecm.EntitiesByComponents(components::Sensor()))
+  {
+    this->ecm.SetComponentData<components::Pose>(sensor, newPose);
+  }
+
+  // These components hold a pointer to an element, which must not be changed
+  // by saving the world.
+  auto camera = this->ecm.Component<components::LogicalCamera>(
+      this->ecm.EntityByComponents(components::Name("logical_camera")));
+  auto contact = this->ecm.Component<components::ContactSensor>(
+      this->ecm.EntityByComponents(components::Name("contact")));
+  ASSERT_NE(nullptr, camera);
+  ASSERT_NE(nullptr, contact);
+  const std::string cameraSdf = camera->Data()->ToString("");
+  const std::string contactSdf = contact->Data()->ToString("");
+
+  this->SaveAndCheck(newPose);
+
+  EXPECT_EQ(cameraSdf, camera->Data()->ToString(""));
+  EXPECT_EQ(contactSdf, contact->Data()->ToString(""));
+  const math::Pose3d originalPose{1, 2, 3, 0, 0, 0};
+  EXPECT_EQ(originalPose, camera->Data()->Get<math::Pose3d>("pose"));
+  EXPECT_EQ(originalPose, contact->Data()->Get<math::Pose3d>("pose"));
+}
+
+INSTANTIATE_TEST_SUITE_P(LinkAndJoint, GenerateSensorsFixture,
+    ::testing::Bool(),
+    [](const ::testing::TestParamInfo<bool> &_info)
+    {
+      return std::string(_info.param ? "Joint" : "Link");
+    });
 
 /////////////////////////////////////////////////
 /// Main
