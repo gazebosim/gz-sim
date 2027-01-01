@@ -92,6 +92,7 @@
 #include "gz/sim/components/Sensor.hh"
 #include "gz/sim/components/VisualCmd.hh"
 #include "gz/sim/components/WheelSlipCmd.hh"
+#include "../../MeshInertiaCalculator.hh"
 
 using namespace gz;
 using namespace sim;
@@ -940,16 +941,17 @@ bool CreateCommand::CreateFromMsg(const msgs::EntityFactory &_createMsg,
   sdf::Root root;
   sdf::Light lightSdf;
   sdf::Errors errors;
+  const auto sdfParserConfig = MeshInertiaParserConfig();
   switch (_createMsg.from_case())
   {
     case msgs::EntityFactory::kSdf:
     {
-      errors = root.LoadSdfString(_createMsg.sdf());
+      errors = root.LoadSdfString(_createMsg.sdf(), sdfParserConfig);
       break;
     }
     case msgs::EntityFactory::kSdfFilename:
     {
-      errors = root.Load(_createMsg.sdf_filename());
+      errors = root.Load(_createMsg.sdf_filename(), sdfParserConfig);
       break;
     }
     case msgs::EntityFactory::kModel:
@@ -1015,6 +1017,12 @@ bool CreateCommand::CreateFromMsg(const msgs::EntityFactory &_createMsg,
       gzerr << err << std::endl;
     return false;
   }
+
+  // Like the server, don't fail the spawn if an inertial can't be computed.
+  sdf::Errors inertialErrors;
+  root.ResolveAutoInertials(inertialErrors, sdfParserConfig);
+  for (const auto &err : inertialErrors)
+    gzwarn << err << std::endl;
 
   bool isModel{false};
   bool isLight{false};

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <sdf/CustomInertiaCalcProperties.hh>
+#include <sdf/ParserConfig.hh>
 #include <sdf/Types.hh>
 
 #include <gz/sim/Export.hh>
@@ -132,6 +133,23 @@ namespace gz
           sdf::Errors& _errors,
           const sdf::CustomInertiaCalcProperties& _calculatorParams);
       };
+
+      /// \brief Copy the global parser config and register the mesh inertia
+      /// calculator. Auto inertials are not computed during load; call
+      /// sdf::Root::ResolveAutoInertials with this config afterwards. A
+      /// collision whose inertia can't be computed gets the default inertial.
+      /// \return Parser config with the mesh inertia calculator registered.
+      inline sdf::ParserConfig MeshInertiaParserConfig()
+      {
+        using sdf::CalculateInertialFailurePolicyType;
+        auto config = sdf::ParserConfig::GlobalConfig();
+        config.RegisterCustomInertiaCalc(MeshInertiaCalculator{});
+        config.SetCalculateInertialConfiguration(
+          sdf::ConfigureResolveAutoInertials::SKIP_CALCULATION_IN_LOAD);
+        config.SetCalculateInertialFailurePolicy(
+          CalculateInertialFailurePolicyType::WARN_AND_USE_DEFAULT_INERTIAL);
+        return config;
+      }
     }
   }
 }

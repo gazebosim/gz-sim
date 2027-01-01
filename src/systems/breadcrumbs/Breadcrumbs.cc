@@ -43,6 +43,7 @@
 #include "gz/sim/components/Pose.hh"
 #include "gz/sim/components/World.hh"
 #include "gz/sim/Util.hh"
+#include "../../MeshInertiaCalculator.hh"
 
 using namespace gz;
 using namespace sim;
@@ -100,7 +101,9 @@ void Breadcrumbs::Configure(const Entity &_entity,
   // We can't load the model directly because it won't go through the SDF
   // validation process, so we first convert to text and call
   // Root::LoadSdfString
-  sdf::Errors errors = this->modelRoot.LoadSdfString(sdfElem->ToString(""));
+  const auto sdfParserConfig = MeshInertiaParserConfig();
+  sdf::Errors errors = this->modelRoot.LoadSdfString(
+      sdfElem->ToString(""), sdfParserConfig);
   if (!errors.empty())
   {
     for (const auto &e : errors)
@@ -109,6 +112,14 @@ void Breadcrumbs::Configure(const Entity &_entity,
     }
     return;
   }
+
+  sdf::Errors inertialErrors;
+  this->modelRoot.ResolveAutoInertials(inertialErrors, sdfParserConfig);
+  for (const auto &e : inertialErrors)
+  {
+    gzwarn << e.Message() << std::endl;
+  }
+
   if (nullptr == this->modelRoot.Model())
   {
     gzerr << "Model not found in <breadcrumb>" << std::endl;
