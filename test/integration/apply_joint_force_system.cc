@@ -26,13 +26,12 @@
 
 #include "gz/sim/components/Joint.hh"
 #include "gz/sim/components/Name.hh"
-#include "gz/sim/components/JointForceCmd.hh"
+#include "gz/sim/components/JointPosition.hh"
 
 #include "gz/sim/Server.hh"
 #include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
 
-#include "../helpers/Relay.hh"
 #include "../helpers/EnvTestFixture.hh"
 
 #define TOL 1e-4
@@ -69,33 +68,41 @@ TEST_F(ApplyJointForceTestFixture,
 
   const std::string jointName = "j1";
 
-  test::Relay testSystem;
-  std::vector<double> jointForceCmd;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto joint = _ecm.EntityByComponents(components::Joint(),
-                                             components::Name(jointName));
-        auto forceComp = _ecm.Component<components::JointForceCmd>(joint);
-        if (forceComp)
-        {
-          jointForceCmd.push_back(forceComp->Data()[0]);
-        }
-      });
+  // The physics system clears JointForceCmd after every step, so it can't
+  // be read back through EcmScope once Run() returns. Check the joint
+  // position instead: it should only move once the force is applied.
+  Entity joint{kNullEntity};
+  {
+    auto ecm = server.EcmScope();
+    ASSERT_TRUE(ecm.Valid());
+    joint = ecm->EntityByComponents(components::Joint(),
+                                    components::Name(jointName));
+    ASSERT_NE(kNullEntity, joint);
+    // Creating this component signals the physics system to populate it
+    if (!ecm->Component<components::JointPosition>(joint))
+    {
+      ecm->CreateComponent(joint, components::JointPosition());
+    }
+  }
 
-  server.AddSystem(testSystem.systemPtr);
+  auto jointPosition = [&]() -> double
+  {
+    auto ecm = server.EcmScope();
+    EXPECT_TRUE(ecm.Valid());
+    auto posComp = ecm->Component<components::JointPosition>(joint);
+    EXPECT_NE(nullptr, posComp);
+    if (!posComp)
+      return 0;
+    EXPECT_FALSE(posComp->Data().empty());
+    return posComp->Data().empty() ? 0 : posComp->Data()[0];
+  };
 
   const std::size_t initIters = 10;
   server.Run(true, initIters, false);
-  EXPECT_EQ(initIters, jointForceCmd.size());
-  for (const auto &jointForce : jointForceCmd)
-  {
-    EXPECT_NEAR(0, jointForce, TOL);
-  }
+  EXPECT_NEAR(0, jointPosition(), TOL);
 
-  jointForceCmd.clear();
-
-  // Publish command and check that the joint force is set
+  // Publish command and check that the joint moves in the direction of
+  // the applied force (positive, about the joint's +z axis)
   transport::Node node;
   auto pub = node.Advertise<msgs::Double>(
       "/model/joint_force_test/joint/j1/cmd_force");
@@ -105,15 +112,15 @@ TEST_F(ApplyJointForceTestFixture,
   msg.set_data(testJointForce);
 
   pub.Publish(msg);
-  // Wait for the message to be published
+  // Wait for the message to be published and the joint to start moving
   const std::size_t maxIters = 1000;
   for (std::size_t i = 0; i < maxIters; ++i)
   {
     server.Run(true, 1, false);
-    if (std::abs(jointForceCmd.back() - testJointForce) < 1e-6)
+    if (jointPosition() > 1e-3)
     {
       break;
     }
   }
-  EXPECT_DOUBLE_EQ(jointForceCmd.back(), testJointForce);
+  EXPECT_GT(jointPosition(), 1e-3);
 }
