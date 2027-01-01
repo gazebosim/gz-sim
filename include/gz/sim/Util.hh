@@ -50,6 +50,24 @@ namespace gz
 {
   namespace sim
   {
+    enum class FrameIdPolicy
+    {
+      kLegacy,
+      kLocal,
+      kNamespaced,
+      kScoped
+    };
+
+    struct FrameIdOptions
+    {
+      std::string sdfElementName;
+      std::string defaultFrameIdSuffix;
+      std::string legacyFrameId;
+
+      bool scopeSearchFromParent = true;
+    };
+
+
     /// \brief Options for resolving a topic name
     struct TopicNameOptions
     {
@@ -115,6 +133,15 @@ namespace gz
     std::string GZ_SIM_VISIBLE resolvedTopicName(
         const std::shared_ptr<const sdf::Element> &_sdf,
         const TopicNameOptions &_options);
+
+    FrameIdPolicy GZ_SIM_VISIBLE frameIdPolicy(
+        const EntityComponentManager &_ecm);
+
+    std::string GZ_SIM_VISIBLE resolvedFrameId(
+      const EntityComponentManager &_ecm,
+      const std::shared_ptr<const sdf::Element> &_sdf,
+      const FrameIdOptions &_options,
+      Entity _entity = kNullEntity);
 
     /// \brief Helper function to get an entity given its scoped name.
     /// The scope may start at any level by default. For example, in this

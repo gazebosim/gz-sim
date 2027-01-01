@@ -100,6 +100,16 @@ AirPressure::AirPressure() :
 AirPressure::~AirPressure() = default;
 
 //////////////////////////////////////////////////
+std::string AirPressure::ResolvedFrameId(Entity _entity) const
+{
+  const auto it = this->dataPtr->entitySensorMap.find(_entity);
+  if (it == this->dataPtr->entitySensorMap.end())
+    return "";
+
+  return it->second->FrameId();
+}
+
+//////////////////////////////////////////////////
 void AirPressure::PreUpdate(const UpdateInfo &/*_info*/,
     EntityComponentManager &_ecm)
 {
@@ -201,6 +211,23 @@ void AirPressurePrivate::AddAirPressure(
            << std::endl;
     return;
   }
+
+  // Resoled frame ID
+  FrameIdOptions frameIdOptions;
+  // Keep support for the deprecated sensor frame ID tag.
+  // gz-sensors gives a non-empty <frame_id> priority over <gz_frame_id>.
+  if (data.FrameId().empty() &&
+      data.Element()->HasElement("gz_frame_id"))
+  {
+    frameIdOptions.sdfElementName = "gz_frame_id";
+  }
+  else
+  {
+    frameIdOptions.sdfElementName = "frame_id";
+  }
+  frameIdOptions.legacyFrameId = sensor->FrameId();
+  // TODO: Not sure whether the frame ID should be resolved from the parent entity (link / joint) or from the sensor entity.
+  sensor->SetFrameId(resolvedFrameId(_ecm, data.Element(), frameIdOptions, _parent->Data()));
 
   // set sensor parent
   std::string parentName = _ecm.Component<components::Name>(

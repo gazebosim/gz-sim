@@ -77,10 +77,12 @@ class gz::sim::systems::PosePublisherPrivate
 
   /// \brief Publishes poses collected by FillPoses with the provided time
   /// stamp.
+  /// \param[in] _ecm Immutable reference to the entity component manager
   /// \param[in] _poses Pose to publish
   /// \param[in] _stampMsg Time stamp associated with published poses
   /// \param[in] _publisher Publisher to publish the message
   public: void PublishPoses(
+      const EntityComponentManager &_ecm,
       std::vector<std::pair<Entity, math::Pose3d>> &_poses,
       const msgs::Time &_stampMsg,
       transport::Node::Publisher &_publisher);
@@ -369,7 +371,7 @@ void PosePublisher::PostUpdate(const UpdateInfo &_info,
     {
       this->dataPtr->staticPoses.clear();
       this->dataPtr->FillPoses(_ecm, this->dataPtr->staticPoses, true);
-      this->dataPtr->PublishPoses(this->dataPtr->staticPoses,
+      this->dataPtr->PublishPoses(_ecm, this->dataPtr->staticPoses,
           convert<msgs::Time>(_info.simTime), this->dataPtr->poseStaticPub);
       this->dataPtr->lastStaticPosePubTime = _info.simTime;
     }
@@ -378,7 +380,7 @@ void PosePublisher::PostUpdate(const UpdateInfo &_info,
     {
       this->dataPtr->poses.clear();
       this->dataPtr->FillPoses(_ecm, this->dataPtr->poses, false);
-      this->dataPtr->PublishPoses(this->dataPtr->poses,
+      this->dataPtr->PublishPoses(_ecm, this->dataPtr->poses,
           convert<msgs::Time>(_info.simTime), this->dataPtr->posePub);
       this->dataPtr->lastPosePubTime = _info.simTime;
     }
@@ -389,7 +391,7 @@ void PosePublisher::PostUpdate(const UpdateInfo &_info,
     this->dataPtr->poses.clear();
     this->dataPtr->FillPoses(_ecm, this->dataPtr->poses, true);
     this->dataPtr->FillPoses(_ecm, this->dataPtr->poses, false);
-    this->dataPtr->PublishPoses(this->dataPtr->poses,
+    this->dataPtr->PublishPoses(_ecm, this->dataPtr->poses,
         convert<msgs::Time>(_info.simTime), this->dataPtr->posePub);
     this->dataPtr->lastPosePubTime = _info.simTime;
   }
@@ -553,6 +555,7 @@ void PosePublisherPrivate::FillPoses(const EntityComponentManager &_ecm,
 
 //////////////////////////////////////////////////
 void PosePublisherPrivate::PublishPoses(
+    const EntityComponentManager &_ecm,
     std::vector<std::pair<Entity, math::Pose3d>> &_poses,
     const msgs::Time &_stampMsg,
     transport::Node::Publisher &_publisher)
@@ -599,18 +602,28 @@ void PosePublisherPrivate::PublishPoses(
     auto header = msg->mutable_header();
 
     header->mutable_stamp()->CopyFrom(_stampMsg);
-    const std::string &frameId = entityIt->second.first;
-    const std::string &childFrameId = entityIt->second.second;
+    const std::string &legacyFrameId = entityIt->second.first;
+    const std::string &legacyChildFrameId = entityIt->second.second;
     const math::Pose3d &transform = pose;
     auto frame = header->add_data();
+
+    FrameIdOptions frameIdOptions;
+    frameIdOptions.legacyFrameId = legacyFrameId;
+    const auto parentComp = _ecm.Component<components::ParentEntity>(entity);
+    const Entity parentEntity = parentComp ? parentComp->Data() : kNullEntity;
+    const std::string frameId = resolvedFrameId(_ecm, nullptr, frameIdOptions, parentEntity);
     frame->set_key("frame_id");
     frame->add_value(frameId);
+
+    FrameIdOptions childFrameIdOptions;
+    childFrameIdOptions.legacyFrameId = legacyChildFrameId;
+    const std::string childFrameId = resolvedFrameId(_ecm, nullptr, childFrameIdOptions, entity);
     auto childFrame = header->add_data();
     childFrame->set_key("child_frame_id");
     childFrame->add_value(childFrameId);
 
     // set pose
-    msg->set_name(childFrameId);
+    msg->set_name(legacyChildFrameId);
     msgs::Set(msg, transform);
 
     // publish individual pose msgs
