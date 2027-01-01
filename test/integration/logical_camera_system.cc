@@ -172,9 +172,10 @@ TEST_F(LogicalCameraTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(LogicalCameraBox))
 /////////////////////////////////////////////////
 // A model removed while none of its sensors has a subscriber takes its
 // sensors with it: they don't keep publishing to a later subscriber.
-TEST_F(LogicalCameraTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
+TEST_F(LogicalCameraTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
 {
   test::ExpectRemovedSensorsStopPublishing(common::joinPaths(
-      std::string(PROJECT_SOURCE_PATH), "test", "worlds", "logical_camera_sensor.sdf"),
-      "logical_camera-1");
+      std::string(PROJECT_SOURCE_PATH), "test", "worlds",
+      "logical_camera_sensor.sdf"), "logical_camera-1");
 }

@@ -289,7 +289,8 @@ TEST_F(CpuLidarTest,
 /////////////////////////////////////////////////
 // A model removed while none of its sensors has a subscriber takes its
 // sensors with it: they don't keep publishing to a later subscriber.
-TEST_F(CpuLidarTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
+TEST_F(CpuLidarTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
 {
   test::ExpectRemovedSensorsStopPublishing(common::joinPaths(
       std::string(PROJECT_SOURCE_PATH), "test", "worlds", "cpu_lidar.sdf"),
