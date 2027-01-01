@@ -47,6 +47,41 @@
 using namespace gz;
 using namespace sim;
 
+namespace
+{
+/////////////////////////////////////////////////
+/// \brief Create an AngularVelocity component on a link if it doesn't exist.
+/// This signals the physics system to populate the component.
+void EnableAngularVelocity(Server &_server, const std::string &_linkName)
+{
+  auto ecm = _server.EcmScope();
+  ASSERT_TRUE(ecm.Valid());
+  const auto link = ecm->EntityByComponents(
+      components::Link(), components::Name(_linkName));
+  ASSERT_NE(kNullEntity, link);
+  if (nullptr == ecm->Component<components::AngularVelocity>(link))
+  {
+    ecm->CreateComponent(link, components::AngularVelocity());
+  }
+}
+
+/////////////////////////////////////////////////
+/// \brief Read the current angular velocity of a link.
+math::Vector3d LinkAngularVelocity(
+    Server &_server, const std::string &_linkName)
+{
+  auto ecm = _server.EcmScope();
+  EXPECT_TRUE(ecm.Valid());
+  const auto link = ecm->EntityByComponents(
+      components::Link(), components::Name(_linkName));
+  EXPECT_NE(kNullEntity, link);
+  const auto *angularVel =
+      ecm->Component<components::AngularVelocity>(link);
+  EXPECT_NE(nullptr, angularVel);
+  return angularVel ? angularVel->Data() : math::Vector3d::Zero;
+}
+}  // namespace
+
 /// \brief Test fixture for JointController system
 class JointControllerTestFixture : public InternalFixture<::testing::Test>
 {
@@ -74,41 +109,15 @@ TEST_F(JointControllerTestFixture,
 
   const std::string linkName = "rotor";
 
-  test::Relay testSystem;
-  std::vector<math::Vector3d> angularVelocities;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto link = _ecm.EntityByComponents(components::Link(),
-                                            components::Name(linkName));
-        // Create an AngularVelocity component if it doesn't exist. This signals
-        // physics system to populate the component
-        if (nullptr == _ecm.Component<components::AngularVelocity>(link))
-        {
-          _ecm.CreateComponent(link, components::AngularVelocity());
-        }
-      });
-
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Link, components::Name,
-                  components::AngularVelocity>(
-            [&](const Entity &,
-                const components::Link *,
-                const components::Name *_name,
-                const components::AngularVelocity *_angularVel) -> bool
-            {
-              EXPECT_EQ(_name->Data(), linkName);
-              angularVelocities.push_back(_angularVel->Data());
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  EnableAngularVelocity(server, linkName);
 
   const std::size_t initIters = 1000;
-  server.Run(true, initIters, false);
+  std::vector<math::Vector3d> angularVelocities;
+  for (std::size_t i = 0; i < initIters; ++i)
+  {
+    server.Run(true, 1, false);
+    angularVelocities.push_back(LinkAngularVelocity(server, linkName));
+  }
   EXPECT_EQ(initIters, angularVelocities.size());
   for (auto i = 0u; i < angularVelocities.size(); ++i)
   {
@@ -140,7 +149,11 @@ TEST_F(JointControllerTestFixture,
   std::this_thread::sleep_for(100ms);
 
   const std::size_t testIters = 1000;
-  server.Run(true, testIters , false);
+  for (std::size_t i = 0; i < testIters; ++i)
+  {
+    server.Run(true, 1, false);
+    angularVelocities.push_back(LinkAngularVelocity(server, linkName));
+  }
 
   EXPECT_EQ(testIters, angularVelocities.size());
   for (const auto &angVel : angularVelocities)
@@ -206,42 +219,11 @@ TEST_F(JointControllerTestFixture,
 
   const std::string linkName = "rotor4";
 
-  test::Relay testSystem;
-  math::Vector3d angularVelocity;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto link = _ecm.EntityByComponents(components::Link(),
-                                            components::Name(linkName));
-        // Create an AngularVelocity component if it doesn't exist. This signals
-        // physics system to populate the component
-        if (nullptr == _ecm.Component<components::AngularVelocity>(link))
-        {
-          _ecm.CreateComponent(link, components::AngularVelocity());
-        }
-      });
-
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Link, components::Name,
-                  components::AngularVelocity>(
-            [&](const Entity &,
-                const components::Link *,
-                const components::Name *_name,
-                const components::AngularVelocity *_angularVel) -> bool
-            {
-              EXPECT_EQ(_name->Data(), linkName);
-              angularVelocity = _angularVel->Data();
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  EnableAngularVelocity(server, linkName);
 
   const std::size_t initIters = 10;
   server.Run(true, initIters, false);
-  EXPECT_NEAR(0, angularVelocity.Length(), TOL);
+  EXPECT_NEAR(0, LinkAngularVelocity(server, linkName).Length(), TOL);
 
   // Publish command and check that the joint velocity is set
   transport::Node node;
@@ -259,6 +241,7 @@ TEST_F(JointControllerTestFixture,
   const std::size_t testIters = 3000;
   server.Run(true, testIters , false);
 
+  const auto angularVelocity = LinkAngularVelocity(server, linkName);
   EXPECT_NEAR(0, angularVelocity.X(), 1e-2);
   EXPECT_NEAR(0, angularVelocity.Y(), 1e-2);
   EXPECT_NEAR(testAngVel, angularVelocity.Z(), 1e-2);
@@ -286,42 +269,11 @@ TEST_F(JointControllerTestFixture,
 
   const std::string linkName = "rotor3";
 
-  test::Relay testSystem;
-  math::Vector3d angularVelocity;
-  testSystem.OnPreUpdate(
-      [&](const UpdateInfo &, EntityComponentManager &_ecm)
-      {
-        auto link = _ecm.EntityByComponents(components::Link(),
-                                            components::Name(linkName));
-        // Create an AngularVelocity component if it doesn't exist. This signals
-        // physics system to populate the component
-        if (nullptr == _ecm.Component<components::AngularVelocity>(link))
-        {
-          _ecm.CreateComponent(link, components::AngularVelocity());
-        }
-      });
-
-  testSystem.OnPostUpdate([&](const UpdateInfo &,
-                              const EntityComponentManager &_ecm)
-      {
-        _ecm.Each<components::Link, components::Name,
-                  components::AngularVelocity>(
-            [&](const Entity &,
-                const components::Link *,
-                const components::Name *_name,
-                const components::AngularVelocity *_angularVel) -> bool
-            {
-              EXPECT_EQ(_name->Data(), linkName);
-              angularVelocity = _angularVel->Data();
-              return true;
-            });
-      });
-
-  server.AddSystem(testSystem.systemPtr);
+  EnableAngularVelocity(server, linkName);
 
   const std::size_t initIters = 10;
   server.Run(true, initIters, false);
-  EXPECT_NEAR(0, angularVelocity.Length(), TOL);
+  EXPECT_NEAR(0, LinkAngularVelocity(server, linkName).Length(), TOL);
 
   // Publish command and check that the joint velocity is set
   transport::Node node;
@@ -339,6 +291,7 @@ TEST_F(JointControllerTestFixture,
   const std::size_t testIters = 3000;
   server.Run(true, testIters , false);
 
+  const auto angularVelocity = LinkAngularVelocity(server, linkName);
   EXPECT_NEAR(0, angularVelocity.X(), 1e-2);
   EXPECT_NEAR(0, angularVelocity.Y(), 1e-2);
   EXPECT_NEAR(testAngVel, angularVelocity.Z(), 1e-2);
@@ -358,6 +311,9 @@ TEST_F(JointControllerTestFixture,
   Server server(serverConfig);
   server.SetUpdatePeriod(0ns);
 
+  // This test keeps its relay system: it has to read the force commands in
+  // PreUpdate, after JointController writes them and before Physics clears
+  // them, which EcmScope cannot observe between steps.
   test::Relay testSystem;
   std::size_t samples = 0;
   double integralError = 0.0;
