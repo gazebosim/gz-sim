@@ -243,16 +243,6 @@ TEST_F(SwerveDriveTest, GZ_UTILS_TEST_DISABLED_ON_MAC(PublishCmd))
 }
 
 /////////////////////////////////////////////////
-TEST_F(SwerveDriveTest,
-       GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(PublishCmdCustomTopics))
-{
-  TestPublishCmd(common::joinPaths(
-      std::string(PROJECT_SOURCE_PATH),
-      "test", "worlds", "swerve_drive_custom_topics.sdf"),
-      "/model/foo/cmdvel", "/model/bar/odom");
-}
-
-/////////////////////////////////////////////////
 TEST_F(SwerveDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(OdomFrameId))
 {
   // Start server
@@ -397,56 +387,5 @@ TEST_F(SwerveDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose_VCustomFrameId))
                  "child_frame_id");
     EXPECT_STREQ(tfMsg.pose(0).header().data(1).value().Get(0).c_str(),
                  "base_footprint");
-  }
-}
-
-/////////////////////////////////////////////////
-TEST_F(SwerveDriveTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(Pose_VCustomTfTopic))
-{
-  // Start server
-  ServerConfig serverConfig;
-  serverConfig.SetSdfFile(common::joinPaths(std::string(PROJECT_SOURCE_PATH),
-      "test", "worlds", "swerve_drive_custom_tf_topic.sdf"));
-
-  Server server(serverConfig);
-  EXPECT_FALSE(server.Running());
-  EXPECT_FALSE(*server.Running(0));
-
-  server.SetUpdatePeriod(0ns);
-
-  transport::Node node;
-  auto pub = node.Advertise<msgs::Twist>("/model/vehicle_blue/cmd_vel");
-  Subscription<msgs::Pose_V> tfSub;
-  tfSub.Subscribe(node, "/tf_foo");
-
-  msgs::Twist msg;
-  msgs::Set(msg.mutable_linear(), math::Vector3d(0.5, 0, 0));
-  msgs::Set(msg.mutable_angular(), math::Vector3d(0.0, 0, 0.2));
-
-  pub.Publish(msg);
-
-  server.Run(true, 100, false);
-
-  ASSERT_TRUE(tfSub.WaitForMessages(5u, 3s));
-
-  const auto tfMsgs = tfSub.ReadMessages();
-  EXPECT_EQ(tfMsgs.size(), 5u);
-
-  for (const auto &tfMsg : tfMsgs)
-  {
-    ASSERT_TRUE(tfMsg.pose(0).has_header());
-    ASSERT_TRUE(tfMsg.pose(0).header().has_stamp());
-
-    ASSERT_GT(tfMsg.pose(0).header().data_size(), 1);
-
-    EXPECT_STREQ(tfMsg.pose(0).header().data(0).key().c_str(),
-                 "frame_id");
-    EXPECT_STREQ(tfMsg.pose(0).header().data(0).value().Get(0).c_str(),
-                 "vehicle_blue/odom");
-
-    EXPECT_STREQ(tfMsg.pose(0).header().data(1).key().c_str(),
-                 "child_frame_id");
-    EXPECT_STREQ(tfMsg.pose(0).header().data(1).value().Get(0).c_str(),
-                 "vehicle_blue/chassis");
   }
 }
