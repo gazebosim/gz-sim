@@ -23,6 +23,7 @@
 #include <mutex>
 
 #include <gz/common/Console.hh>
+#include <gz/common/Filesystem.hh>
 #include <gz/common/Util.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/transport/Node.hh>
@@ -40,6 +41,7 @@
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/RemovedSensor.hh"
 
 #define TOL 1e-4
 
@@ -132,4 +134,15 @@ TEST_F(MagnetometerTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RotatedMagnetometer))
         return true;
       });
   EXPECT_EQ(1u, sensorCount);
+}
+
+/////////////////////////////////////////////////
+// A model removed while none of its sensors has a subscriber takes its
+// sensors with it: they don't keep publishing to a later subscriber.
+TEST_F(MagnetometerTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
+{
+  test::ExpectRemovedSensorsStopPublishing(common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test", "worlds", "magnetometer.sdf"),
+      "magnetometer_model");
 }

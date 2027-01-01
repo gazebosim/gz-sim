@@ -21,6 +21,7 @@
 #include <mutex>
 
 #include <gz/common/Console.hh>
+#include <gz/common/Filesystem.hh>
 #include <gz/common/Util.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/transport/Node.hh>
@@ -37,6 +38,7 @@
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/RemovedSensor.hh"
 
 using namespace gz;
 using namespace sim;
@@ -224,4 +226,15 @@ TEST_F(AltimeterTest, GZ_UTILS_TEST_ENABLED_ONLY_ON_LINUX(ModelFalling))
   EXPECT_LT(lastMsg.vertical_position(), -3.0);
   // velocity should be zero
   EXPECT_NEAR(lastMsg.vertical_velocity(), 0u, 1e-3);
+}
+
+/////////////////////////////////////////////////
+// A model removed while none of its sensors has a subscriber takes its
+// sensors with it: they don't keep publishing to a later subscriber.
+TEST_F(AltimeterTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
+{
+  test::ExpectRemovedSensorsStopPublishing(common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test", "worlds", "altimeter.sdf"),
+      "altimeter_model");
 }

@@ -33,6 +33,7 @@
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/RemovedSensor.hh"
 
 using namespace gz;
 using namespace sim;
@@ -113,4 +114,15 @@ TEST_F(AirSpeedTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(AirSpeed))
   EXPECT_LT(0, msg.header().stamp().nsec());
   EXPECT_DOUBLE_EQ(0, msg.diff_pressure());
   EXPECT_DOUBLE_EQ(288.14999389648438, msg.temperature());
+}
+
+/////////////////////////////////////////////////
+// A model removed while none of its sensors has a subscriber takes its
+// sensors with it: they don't keep publishing to a later subscriber.
+TEST_F(AirSpeedTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
+{
+  test::ExpectRemovedSensorsStopPublishing(common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test", "worlds", "air_speed.sdf"),
+      "air_speed_model");
 }

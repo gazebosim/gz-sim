@@ -22,6 +22,7 @@
 #include <chrono>
 
 #include <gz/common/Console.hh>
+#include <gz/common/Filesystem.hh>
 #include <gz/common/Util.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/transport/Node.hh>
@@ -42,6 +43,7 @@
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/RemovedSensor.hh"
 #include "../helpers/Subscription.hh"
 
 #define TOL 1e-4
@@ -554,4 +556,15 @@ TEST_F(ImuTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RotatingBody))
         differenceOrientationDEFAULT_2.Yaw(), 1e-4);
   EXPECT_NEAR(differenceOrientationENU.Roll(),
         -differenceOrientationDEFAULT_3.Pitch(), 1e-4);
+}
+
+/////////////////////////////////////////////////
+// A model removed while none of its sensors has a subscriber takes its
+// sensors with it: they don't keep publishing to a later subscriber.
+TEST_F(ImuTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
+{
+  test::ExpectRemovedSensorsStopPublishing(common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test", "worlds", "imu.sdf"),
+      "imu_model");
 }

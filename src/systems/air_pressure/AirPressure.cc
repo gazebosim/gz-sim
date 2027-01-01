@@ -138,6 +138,11 @@ void AirPressure::PostUpdate(const UpdateInfo &_info,
 
   this->dataPtr->CreateSensors(_ecm);
 
+  // Before the update, which returns early when no sensor is due or
+  // listened to: the removed entities are only reported in the iteration
+  // that removes them.
+  this->dataPtr->RemoveAirPressureEntities(_ecm);
+
   if (!_info.paused)
   {
     // check to see if update is necessary
@@ -166,8 +171,6 @@ void AirPressure::PostUpdate(const UpdateInfo &_info,
       it.second->Update(_info.simTime, false);
     }
   }
-
-  this->dataPtr->RemoveAirPressureEntities(_ecm);
 }
 
 //////////////////////////////////////////////////

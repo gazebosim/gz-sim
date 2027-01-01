@@ -140,6 +140,11 @@ void LogicalCamera::PostUpdate(const UpdateInfo &_info,
 
   this->dataPtr->CreateSensors(_ecm);
 
+  // Before the update, which returns early when no sensor is due or
+  // listened to: the removed entities are only reported in the iteration
+  // that removes them.
+  this->dataPtr->RemoveLogicalCameraEntities(_ecm);
+
   // Only update and publish if not paused.
   if (!_info.paused)
   {
@@ -170,8 +175,6 @@ void LogicalCamera::PostUpdate(const UpdateInfo &_info,
       it.second->Update(_info.simTime, false);
     }
   }
-
-  this->dataPtr->RemoveLogicalCameraEntities(_ecm);
 }
 
 //////////////////////////////////////////////////

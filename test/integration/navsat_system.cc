@@ -38,6 +38,7 @@
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/RemovedSensor.hh"
 
 using namespace gz;
 using namespace sim;
@@ -120,4 +121,15 @@ TEST_F(NavSatTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(ModelFalling))
   // Falling due to gravity
   EXPECT_GT(0.0, lastMsg.altitude());
   EXPECT_GT(0.0, lastMsg.velocity_up());
+}
+
+/////////////////////////////////////////////////
+// A model removed while none of its sensors has a subscriber takes its
+// sensors with it: they don't keep publishing to a later subscriber.
+TEST_F(NavSatTest,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(RemovedIdleSensorStopsPublishing))
+{
+  test::ExpectRemovedSensorsStopPublishing(common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test", "worlds", "navsat.sdf"),
+      "navsat_model");
 }
