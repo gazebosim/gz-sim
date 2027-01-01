@@ -19,16 +19,17 @@
 
 #include <gz/msgs/magnetometer.pb.h>
 
+#include <chrono>
 #include <cstddef>
 #include <mutex>
+#include <sstream>
+#include <string>
+#include <vector>
 
-#include <gz/common/Console.hh>
-#include <gz/common/Util.hh>
-#include <gz/math/Pose3.hh>
+#include <gz/math/Vector3.hh>
 #include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
 
-#include "gz/sim/components/MagneticField.hh"
 #include "gz/sim/components/Magnetometer.hh"
 #include "gz/sim/components/Name.hh"
 #include "gz/sim/components/Pose.hh"
@@ -36,10 +37,11 @@
 
 #include "gz/sim/EntityComponentManager.hh"
 #include "gz/sim/Server.hh"
-#include "gz/sim/SystemLoader.hh"
+#include "gz/sim/ServerConfig.hh"
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
+#include "../helpers/Subscription.hh"
 
 #define TOL 1e-4
 
@@ -132,4 +134,76 @@ TEST_F(MagnetometerTest, GZ_UTILS_TEST_DISABLED_ON_WIN32(RotatedMagnetometer))
         return true;
       });
   EXPECT_EQ(1u, sensorCount);
+}
+
+/////////////////////////////////////////////////
+TEST_F(MagnetometerTest, GeographicFieldWithHeading)
+{
+  struct TestCase
+  {
+    int headingDeg;
+    int yawDeg;
+    math::Vector3d expectedMicrotesla;
+  };
+
+  // At (0, 0) the tables give 32 uT, declination -5 deg, inclination -30 deg.
+  // Rotate the ENU components by minus the heading, then minus sensor yaw.
+  const TestCase cases[] = {
+    {0, 0, {-2.415331, 27.607357, 16}},
+    {90, 0, {27.607357, 2.415331, 16}},
+    {90, 30, {25.116338, -11.711941, 16}}
+  };
+
+  for (const auto &test : cases)
+  {
+    const std::string topic = "/magnetometer_" +
+        std::to_string(test.headingDeg) + "_" + std::to_string(test.yawDeg);
+    SCOPED_TRACE(topic);
+    std::ostringstream world;
+    world << R"(
+      <sdf version="1.10">
+        <world name="magnetometer">
+          <plugin filename="gz-sim-physics-system"
+                  name="gz::sim::systems::Physics"/>
+          <plugin filename="gz-sim-magnetometer-system"
+                  name="gz::sim::systems::Magnetometer">
+            <use_earth_frame_ned>false</use_earth_frame_ned>
+            <use_units_gauss>false</use_units_gauss>
+          </plugin>
+          <spherical_coordinates>
+            <surface_model>EARTH_WGS84</surface_model>
+            <world_frame_orientation>ENU</world_frame_orientation>
+            <latitude_deg>0</latitude_deg>
+            <longitude_deg>0</longitude_deg>
+            <elevation>0</elevation>
+            <heading_deg>)" << test.headingDeg << R"(</heading_deg>
+          </spherical_coordinates>
+          <model name="stationary">
+            <static>true</static>
+            <link name="link">
+              <sensor name="mag" type="magnetometer">
+                <pose degrees="true">0 0 0 0 0 )" << test.yawDeg << R"(</pose>
+                <topic>)" << topic << R"(</topic>
+                <always_on>true</always_on>
+              </sensor>
+            </link>
+          </model>
+        </world>
+      </sdf>)";
+
+    ServerConfig config;
+    ASSERT_TRUE(config.SetSdfString(world.str()));
+    Server server(config);
+    transport::Node node;
+    Subscription<msgs::Magnetometer> sub(node, topic, 1);
+    ASSERT_TRUE(server.Run(true, 200u, false));
+    ASSERT_TRUE(sub.WaitForMessages(1, std::chrono::seconds(5)));
+
+    const auto field = sub.ReadLastMessage().field_tesla();
+    const auto expected = test.expectedMicrotesla * 1e-6;
+    constexpr double toleranceTesla = 1e-9;
+    EXPECT_NEAR(field.x(), expected.X(), toleranceTesla);
+    EXPECT_NEAR(field.y(), expected.Y(), toleranceTesla);
+    EXPECT_NEAR(field.z(), expected.Z(), toleranceTesla);
+  }
 }
