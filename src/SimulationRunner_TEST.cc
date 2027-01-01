@@ -23,6 +23,9 @@
 #include <gz/msgs/sdf_generator_config.pb.h>
 #include <gz/msgs/stringmsg.pb.h>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <gz/common/Console.hh>
 #include <gz/common/Util.hh>
 #include <gz/transport/Node.hh>
@@ -1741,6 +1744,64 @@ TEST_P(SimulationRunnerTest, ParallelPostUpdatesPolicy)
 
     EXPECT_FALSE(runner.ParallelPostUpdates());
   }
+}
+
+/////////////////////////////////////////////////
+TEST_P(SimulationRunnerTest, RunAfterStop)
+{
+  std::string sdfStr = "<?xml version='1.0' ?>"
+    "<sdf version='1.6'>"
+    "  <world name='default'>"
+    "  </world>"
+    "</sdf>";
+
+  sdf::Root root;
+  sdf::Errors errors = root.LoadSdfString(sdfStr);
+  ASSERT_TRUE(errors.empty());
+  ASSERT_EQ(1u, root.WorldCount());
+
+  auto systemLoader = std::make_shared<SystemLoader>();
+  SimulationRunner runner(*root.WorldByIndex(0), systemLoader);
+  runner.SetUpdatePeriod(1ns);
+  runner.SetPaused(false);
+
+  // Stop() before Run() must not prevent standalone runner.Run() from running.
+  runner.Stop();
+  EXPECT_TRUE(runner.StopReceived());
+  EXPECT_FALSE(runner.Running());
+
+  EXPECT_TRUE(runner.Run(5));
+  EXPECT_FALSE(runner.Running());
+  EXPECT_FALSE(runner.StopReceived());
+  EXPECT_EQ(5u, runner.IterationCount());
+
+  // Stop an active Run(0) from another thread, then Run() again.
+  std::atomic<bool> runResult{false};
+  std::thread runThread(
+      [&]()
+      {
+        runResult = runner.Run(0);
+      });
+
+  const auto deadline = std::chrono::steady_clock::now() + 5s;
+  while (!runner.Running() && std::chrono::steady_clock::now() < deadline)
+  {
+    std::this_thread::sleep_for(1ms);
+  }
+  EXPECT_TRUE(runner.Running());
+
+  runner.Stop();
+  runThread.join();
+
+  EXPECT_TRUE(runResult.load());
+  EXPECT_FALSE(runner.Running());
+  EXPECT_TRUE(runner.StopReceived());
+
+  const auto itersAfterStop = runner.IterationCount();
+  EXPECT_TRUE(runner.Run(5));
+  EXPECT_FALSE(runner.Running());
+  EXPECT_FALSE(runner.StopReceived());
+  EXPECT_EQ(itersAfterStop + 5u, runner.IterationCount());
 }
 
 // Run multiple times. We want to make sure that static globals don't cause

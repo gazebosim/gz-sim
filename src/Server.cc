@@ -259,8 +259,9 @@ bool Server::Run(const bool _blocking, const uint64_t _iterations,
     if (this->dataPtr->signalReceived)
       return false;
 
-    // Do not allow running more than once.
-    if (this->dataPtr->running)
+    // Do not allow running more than once, or starting a new run while a
+    // previously stopped run is still exiting.
+    if (this->dataPtr->running || this->dataPtr->runActive)
     {
       gzwarn << "The server is already running.\n";
       return false;
@@ -270,11 +271,16 @@ bool Server::Run(const bool _blocking, const uint64_t _iterations,
     if (!_blocking && this->dataPtr->runThread.get_id() != std::thread::id())
       return false;
 
-    // Set the initial pause state of each simulation runner.
+    // Set the initial pause state and clear any prior stop flag before Stop()
+    // can acquire runMutex.
     for (std::unique_ptr<SimulationRunner> &runner : this->dataPtr->simRunners)
+    {
       runner->SetPaused(_paused);
+      runner->stopReceived = false;
+    }
 
     this->dataPtr->running = true;
+    this->dataPtr->runActive = true;
 
     if (!_blocking)
     {
@@ -286,6 +292,7 @@ bool Server::Run(const bool _blocking, const uint64_t _iterations,
       catch (...)
       {
         this->dataPtr->running = false;
+        this->dataPtr->runActive = false;
         throw;
       }
       return true;
