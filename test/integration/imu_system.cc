@@ -22,6 +22,7 @@
 #include <chrono>
 
 #include <gz/common/Console.hh>
+#include <gz/common/Filesystem.hh>
 #include <gz/common/Util.hh>
 #include <gz/math/Pose3.hh>
 #include <gz/transport/Node.hh>
@@ -42,7 +43,6 @@
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
-#include <gz/common/Filesystem.hh>
 #include "../helpers/RemovedSensor.hh"
 #include "../helpers/Subscription.hh"
 

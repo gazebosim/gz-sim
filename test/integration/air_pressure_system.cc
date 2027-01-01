@@ -20,6 +20,7 @@
 #include <gz/msgs/fluid_pressure.pb.h>
 
 #include <gz/common/Console.hh>
+#include <gz/common/Filesystem.hh>
 #include <gz/common/Util.hh>
 #include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
@@ -32,7 +33,6 @@
 #include "test_config.hh"
 
 #include "../helpers/EnvTestFixture.hh"
-#include <gz/common/Filesystem.hh>
 #include "../helpers/RemovedSensor.hh"
 
 using namespace gz;

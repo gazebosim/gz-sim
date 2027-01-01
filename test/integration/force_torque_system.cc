@@ -20,6 +20,7 @@
 #include <gz/msgs/wrench.pb.h>
 
 #include <gz/common/Console.hh>
+#include <gz/common/Filesystem.hh>
 #include <gz/common/Util.hh>
 #include <gz/transport/Node.hh>
 #include <gz/utils/ExtraTestMacros.hh>
@@ -36,10 +37,9 @@
 #include "gz/sim/Server.hh"
 #include "gz/sim/SystemLoader.hh"
 #include "test_config.hh"
-#include <gz/common/Filesystem.hh>
-#include "../helpers/RemovedSensor.hh"
 
 #include "helpers/EnvTestFixture.hh"
+#include "helpers/RemovedSensor.hh"
 #include "helpers/Subscription.hh"
 
 using namespace gz;
