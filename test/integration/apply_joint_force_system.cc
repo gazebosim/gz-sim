@@ -91,14 +91,18 @@ TEST_F(ApplyJointForceTestFixture,
     EXPECT_TRUE(ecm.Valid());
     auto posComp = ecm->Component<components::JointPosition>(joint);
     EXPECT_NE(nullptr, posComp);
-    return posComp && !posComp->Data().empty() ? posComp->Data()[0] : 0;
+    if (!posComp)
+      return 0;
+    EXPECT_FALSE(posComp->Data().empty());
+    return posComp->Data().empty() ? 0 : posComp->Data()[0];
   };
 
   const std::size_t initIters = 10;
   server.Run(true, initIters, false);
   EXPECT_NEAR(0, jointPosition(), TOL);
 
-  // Publish command and check that the joint moves
+  // Publish command and check that the joint moves in the direction of
+  // the applied force (positive, about the joint's +z axis)
   transport::Node node;
   auto pub = node.Advertise<msgs::Double>(
       "/model/joint_force_test/joint/j1/cmd_force");
@@ -113,10 +117,10 @@ TEST_F(ApplyJointForceTestFixture,
   for (std::size_t i = 0; i < maxIters; ++i)
   {
     server.Run(true, 1, false);
-    if (std::abs(jointPosition()) > 1e-3)
+    if (jointPosition() > 1e-3)
     {
       break;
     }
   }
-  EXPECT_GT(std::abs(jointPosition()), 1e-3);
+  EXPECT_GT(jointPosition(), 1e-3);
 }
