@@ -273,6 +273,18 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
   public: std::chrono::steady_clock::duration nextUpdateTime{
     std::chrono::steady_clock::duration::max()};
 
+  /// \brief Whether any DVL had a subscriber when last updated (set in the
+  /// rendering thread). True until the first update.
+  public: std::atomic<bool> anySensorConnected{true};
+
+  /// \brief Simulation time of the last frame asked for while no DVL had a
+  /// subscriber.
+  public: std::chrono::steady_clock::duration lastIdleFrame{0};
+
+  /// \brief No DVL has a subscriber and this iteration asks for no frame
+  /// to find out whether one has: queue no world state either.
+  public: bool idle{false};
+
   /// \brief Mutex to protect current simulation times
   public: std::mutex timeMutex;
 };
@@ -280,6 +292,10 @@ class gz::sim::systems::DopplerVelocityLogSystem::Implementation
 using namespace gz;
 using namespace sim;
 using namespace systems;
+
+/// \brief While no DVL has a subscriber, the longest a new subscriber waits
+/// for the first update.
+static constexpr std::chrono::seconds kIdleFramePeriod{1};
 
 //////////////////////////////////////////////////
 void DopplerVelocityLogSystem::Implementation::DoConfigure(
@@ -415,8 +431,29 @@ void DopplerVelocityLogSystem::Implementation::DoPreUpdate(
   // run before ours or in parallel with it, while all PreUpdate calls are
   // done by then.
   std::lock_guard<std::mutex> timeLock(this->timeMutex);
-  const bool sensorsDue =
+  bool sensorsDue =
       !_info.paused && this->nextUpdateTime <= _info.simTime;
+  // A DVL with no subscriber skips its update (DopplerVelocityLog::Update
+  // returns before rendering), so its frames would be rendered for nothing.
+  // While no DVL has one, ask for a frame at most once a second, to find
+  // out whether one has subscribed since, and queue no world state between
+  // those frames: a queued state is a pending request, which asks for a
+  // frame too.
+  this->idle = false;
+  if (!this->anySensorConnected && !_info.paused)
+  {
+    // (after a reset to an earlier time, the next frame is asked for now)
+    if (_info.simTime >= this->lastIdleFrame &&
+        _info.simTime - this->lastIdleFrame < kIdleFramePeriod)
+    {
+      sensorsDue = false;
+      this->idle = true;
+    }
+    else if (sensorsDue)
+    {
+      this->lastIdleFrame = _info.simTime;
+    }
+  }
   // From a creation request until the rendering thread has handled it and,
   // if it created the sensor, updated it once, ask for a frame on every
   // iteration, like the Sensors system does for its own sensors: until then
@@ -428,7 +465,7 @@ void DopplerVelocityLogSystem::Implementation::DoPreUpdate(
       (!this->createdSensors.empty() &&
        this->nextUpdateTime == std::chrono::steady_clock::duration::max());
   if (sensorsDue || sensorsPending || !this->perStepRequests.empty() ||
-      this->pendingRequests)
+      (this->pendingRequests && !this->idle))
   {
     // The frame can start before our DoPostUpdate has queued the world
     // state for it; OnPreRender waits for it. Not while paused: the wait
@@ -476,7 +513,8 @@ void DopplerVelocityLogSystem::Implementation::DoPostUpdate(
     this->nextUpdateTime = std::chrono::steady_clock::duration::max();
 
   if (!this->perStepRequests.empty() || (
-        !_info.paused && this->nextUpdateTime <= _info.simTime))
+        !_info.paused && this->nextUpdateTime <= _info.simTime &&
+        !this->idle))
   {
     requests::SetWorldState request;
     request.simTime = _info.simTime;
@@ -777,6 +815,7 @@ void DopplerVelocityLogSystem::Implementation::OnRender()
 
     std::lock_guard<std::mutex> timeLock(this->timeMutex);
 
+    bool anyConnected = false;
     for (const auto & [_, sensorId] : this->sensorIdPerEntity)
     {
       gz::sensors::Sensor *sensor =
@@ -787,11 +826,13 @@ void DopplerVelocityLogSystem::Implementation::OnRender()
       {
         this->updatedSensorIds.push_back(sensorId);
       }
+      anyConnected = anyConnected || sensor->HasConnections();
 
       closestUpdateTime = std::min(
           sensor->NextDataUpdateTime(), closestUpdateTime);
     }
     this->nextUpdateTime = closestUpdateTime;
+    this->anySensorConnected = anyConnected;
 
     this->needsUpdate = false;
   }

@@ -49,6 +49,7 @@
 #include <gz/sim/components/Model.hh>
 #include <gz/sim/components/Name.hh>
 #include <gz/sim/rendering/Events.hh>
+#include <gz/sim/ServerConfig.hh>
 #include <gz/sim/TestFixture.hh>
 
 #include "helpers/Subscription.hh"
@@ -127,6 +128,62 @@ TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(RendersOnlyWhenDue))
 
   EXPECT_LT(frames, kIterations / 10u)
       << "The DVL system makes the Sensors system render on every iteration";
+}
+
+//////////////////////////////////////////////////
+/// \brief bottomless_pit.sdf with its DVL updating at _rate Hz.
+static sim::ServerConfig PitWithDvlAt(const std::string &_rate)
+{
+  const std::string worldFile = common::joinPaths(
+      std::string(PROJECT_SOURCE_PATH), "test",
+      "worlds", "bottomless_pit.sdf");
+  std::ifstream in(worldFile);
+  std::string sdf((std::istreambuf_iterator<char>(in)),
+                  std::istreambuf_iterator<char>());
+  const std::string rate = "<update_rate>1</update_rate>";
+  const auto at = sdf.find(rate);
+  EXPECT_NE(std::string::npos, at);
+  if (at != std::string::npos)
+  {
+    sdf.replace(at, rate.size(),
+        "<update_rate>" + _rate + "</update_rate>");
+  }
+  sim::ServerConfig config;
+  config.SetSdfString(sdf);
+  return config;
+}
+
+//////////////////////////////////////////////////
+// With no subscriber the DVL skips its updates, so it asks for a frame only
+// once a second, to find out whether one has subscribed, and not at its
+// rate. A subscriber that comes later gets updates at the DVL's rate.
+TEST(DVLTest, GZ_UTILS_TEST_DISABLED_ON_MAC(AsksForFewFramesWithNoSubscriber))
+{
+  sim::TestFixture fixture(PitWithDvlAt("10"));
+
+  std::atomic<uint64_t> frames{0u};
+  common::ConnectionPtr postRenderConn;
+  fixture.OnConfigure(
+      [&](const sim::Entity &, const std::shared_ptr<const sdf::Element> &,
+          sim::EntityComponentManager &, sim::EventManager &_eventMgr)
+      {
+        // Count the frames without asking for any
+        postRenderConn = _eventMgr.Connect<sim::events::OnDemandPostRender>(
+            [&frames] { ++frames; });
+      }).Finalize();
+
+  // 10 s in steps of 20 ms, nobody listening: about one frame a second
+  // (plus those that create the sensor), not 10
+  constexpr uint64_t kIterations{500u};
+  ASSERT_TRUE(fixture.Server()->Run(true, kIterations, false));
+  EXPECT_LT(frames, 25u) << "The DVL asks for frames that nobody reads";
+
+  // Subscribed now: within a second it notices, then it updates at 10 Hz
+  transport::Node node;
+  Subscription<msgs::DVLVelocityTracking> velocitySubscription;
+  velocitySubscription.Subscribe(node, "/dvl/velocity");
+  ASSERT_TRUE(fixture.Server()->Run(true, 150u, false));  // 3 s
+  EXPECT_TRUE(velocitySubscription.WaitForMessages(15, 10s));
 }
 
 //////////////////////////////////////////////////
