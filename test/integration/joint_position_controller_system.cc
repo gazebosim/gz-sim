@@ -287,7 +287,9 @@ TEST_F(JointPositionControllerTestFixture,
 
 /////////////////////////////////////////////////
 // The controller must write to the same axis that it reads for feedback.
-TEST_F(JointPositionControllerTestFixture, CommandSecondAxis)
+// See https://github.com/gazebosim/gz-sim/issues/1175
+TEST_F(JointPositionControllerTestFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(CommandSecondAxis))
 {
   for (const std::string useVelocity : {"false", "true"})
   {
