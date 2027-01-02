@@ -286,6 +286,56 @@ TEST_F(JointPositionControllerTestFixture,
 }
 
 /////////////////////////////////////////////////
+// The controller must write to the same axis that it reads for feedback.
+// See https://github.com/gazebosim/gz-sim/issues/1175
+TEST_F(JointPositionControllerTestFixture,
+       GZ_UTILS_TEST_DISABLED_ON_WIN32(CommandSecondAxis))
+{
+  for (const std::string useVelocity : {"false", "true"})
+  {
+    SCOPED_TRACE("use_velocity_commands=" + useVelocity);
+    ServerConfig config;
+    config.SetSdfString(R"(
+      <sdf version='1.10'>
+        <world name='test'>
+          <gravity>0 0 0</gravity>
+          <plugin filename='gz-sim-physics-system'
+                  name='gz::sim::systems::Physics'/>
+          <model name='arm'>
+            <link name='tool'/>
+            <joint name='wrist' type='universal'>
+              <parent>world</parent>
+              <child>tool</child>
+              <axis><xyz>1 0 0</xyz></axis>
+              <axis2><xyz>0 1 0</xyz></axis2>
+            </joint>
+            <plugin filename='gz-sim-joint-position-controller-system'
+                    name='gz::sim::systems::JointPositionController'>
+              <joint_name>wrist</joint_name>
+              <joint_index>1</joint_index>
+              <initial_position>0.1</initial_position>
+              <p_gain>100</p_gain>
+              <i_gain>0</i_gain>
+              <d_gain>20</d_gain>
+              <cmd_max>1</cmd_max>
+              <use_velocity_commands>)" + useVelocity +
+              R"(</use_velocity_commands>
+            </plugin>
+          </model>
+        </world>
+      </sdf>)");
+
+    Server server(config);
+    server.SetUpdatePeriod(std::chrono::nanoseconds::zero());
+    ASSERT_TRUE(server.Run(true, 2000, false));
+    const auto pos = this->JointPosition(server, "wrist");
+    ASSERT_EQ(2u, pos.size());
+    EXPECT_NEAR(0.0, pos[0], TOL);
+    EXPECT_NEAR(0.1, pos[1], TOL);
+  }
+}
+
+/////////////////////////////////////////////////
 // Tests that the JointPositionController accepts joint position
 // sub_topic commands
 TEST_F(JointPositionControllerTestFixture,
