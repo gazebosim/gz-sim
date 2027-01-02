@@ -574,16 +574,18 @@ void JointPositionController::PreUpdate(
     return;
 
   // Sanity check: Make sure that the joint index is valid.
-  if (this->dataPtr->jointIndex >= jointPosComp->Data().size())
+  const auto jointIndex = this->dataPtr->jointIndex;
+  const auto dofCount = jointPosComp->Data().size();
+  if (jointIndex >= dofCount)
   {
     static std::unordered_set<Entity> reported;
     if (reported.find(this->dataPtr->jointEntities[0]) == reported.end())
     {
       gzerr << "[JointPositionController]: Detected an invalid <joint_index> "
              << "parameter. The index specified is ["
-             << this->dataPtr->jointIndex << "] but joint ["
+             << jointIndex << "] but joint ["
              << this->dataPtr->jointNames[0] << "] only has ["
-             << jointPosComp->Data().size() << "] index[es]. "
+             << dofCount << "] index[es]. "
              << "This controller will be ignored" << std::endl;
       reported.insert(this->dataPtr->jointEntities[0]);
     }
@@ -594,8 +596,7 @@ void JointPositionController::PreUpdate(
   double error;
   {
     std::lock_guard<std::mutex> lock(this->dataPtr->jointCmdMutex);
-    error = jointPosComp->Data().at(this->dataPtr->jointIndex) -
-            this->dataPtr->jointPosCmd;
+    error = jointPosComp->Data().at(jointIndex) - this->dataPtr->jointPosCmd;
   }
 
   // Check if the mode is ABS
@@ -623,8 +624,15 @@ void JointPositionController::PreUpdate(
     }
     for (Entity joint : this->dataPtr->jointEntities)
     {
-      // Update velocity command.
-      _ecm.SetComponentData<components::JointVelocityCmd>(joint, {targetVel});
+      auto velComp = _ecm.ComponentDefault<components::JointVelocityCmd>(joint);
+      if (!velComp)
+        continue;
+
+      // Preserve other commands without stopping axes after the selected one.
+      auto &velocities = velComp->Data();
+      if (velocities.size() <= jointIndex)
+        velocities.resize(jointIndex + 1, 0.0);
+      velocities[jointIndex] = targetVel;
     }
     return;
   }
@@ -635,16 +643,13 @@ void JointPositionController::PreUpdate(
     double force = this->dataPtr->posPid.Update(error, _info.dt);
 
     auto forceComp =
-        _ecm.Component<components::JointForceCmd>(joint);
-    if (forceComp == nullptr)
-    {
-      _ecm.CreateComponent(joint,
-                          components::JointForceCmd({force}));
-    }
-    else
-    {
-      *forceComp = components::JointForceCmd({force});
-    }
+        _ecm.ComponentDefault<components::JointForceCmd>(joint);
+    if (!forceComp)
+      continue;
+
+    auto &forces = forceComp->Data();
+    forces.resize(dofCount, 0.0);
+    forces[jointIndex] = force;
   }
 }
 
